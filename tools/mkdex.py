@@ -149,9 +149,12 @@ def build(message):
     def here():
         return data_off + len(data)
 
+    # string_data_item has 1-byte alignment and ART's verifier walks the section
+    # sequentially, deriving each item's position from the previous one, so these
+    # must be packed with no padding at all -- a pad byte reads as an empty
+    # string and the walk then desynchronises.
     string_offsets = []
     for text in string_order:
-        pad4(data)
         string_offsets.append(here())
         data += uleb128(len(text)) + mutf8(text) + b"\x00"
 
