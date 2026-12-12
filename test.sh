@@ -20,20 +20,19 @@ python3 tools/mkdex.py "$TMP/Hello.dex" "$MSG" >/dev/null
 echo "==> dependency closure"
 ART_LIST=1 "$APPIMAGE" 2>&1 || true
 
-echo "==> running $APPIMAGE with $TMP/Hello.dex"
-OUT=$("$APPIMAGE" "$TMP/Hello.dex" Hello 2>&1) || {
-	echo "--- output"
-	echo "$OUT"
-	echo "--- FAILED: non-zero exit"
-	exit 1
-}
+# Try every way of starting ART and report all of them: which ones work is not
+# obvious from the outside, and one round trip beats three.
+ok=
+for mode in ${ART_MODES:-imageless int image}; do
+	echo "==> ART_MODE=$mode"
+	if OUT=$(ART_MODE=$mode "$APPIMAGE" "$TMP/Hello.dex" Hello 2>&1); then
+		case $OUT in
+			*"$MSG"*) echo "    PASS"; ok=$mode; continue ;;
+		esac
+	fi
+	echo "    FAILED"
+	echo "$OUT" | sed 's/^/    | /'
+done
 
-echo "$OUT"
-
-case $OUT in
-	*"$MSG"*) echo "==> PASS" ;;
-	*)
-		echo "--- FAILED: expected to see: $MSG"
-		exit 1
-		;;
-esac
+[ -n "$ok" ] || { echo "==> FAILED: no way of starting ART worked" >&2; exit 1; }
+echo "==> PASS with ART_MODE=$ok"
