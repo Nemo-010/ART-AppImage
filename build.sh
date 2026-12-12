@@ -15,6 +15,8 @@ VERSION=${VERSION:-dev}
 SYSIMG_URL=${SYSIMG_URL:-https://dl.google.com/android/repository/sys-img/android/x86_64-34_r04.zip}
 URUNTIME_URL=${URUNTIME_URL:-https://github.com/VHSgunzo/uruntime/releases/download/v0.8.5/uruntime-appimage-squashfs-x86_64}
 WORK=${WORK:-build}
+# the bionic linker only accepts absolute paths when run as a loader
+case $WORK in /*) ;; *) WORK=$(pwd)/$WORK ;; esac
 
 # Libraries ART dlopens instead of linking, so the dynamic linker never reports
 # them as DT_NEEDED. Anything missing here shows up as a "library ... not found"
