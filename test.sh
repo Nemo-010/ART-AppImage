@@ -25,15 +25,17 @@ with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[1], "classes.dex")
 PY
 
-echo "==> dependency closure"
-ART_LIST=1 "$APPIMAGE" 2>&1 || true
-
 # Try every combination and report all of them: which one works is not obvious
 # from the outside, and one round trip beats a dozen.
 ok=
-for mode in ${ART_MODES:-imageless int image}; do
+# "image" mode is deliberately absent: it dlopens the boot image OAT through a
+# linker namespace, which only exists on a device. Use ART_MODES to try it.
+for mode in ${ART_MODES:-imageless int}; do
 	for target in "$TMP/Hello.dex" "-cp $TMP/Hello.jar"; do
-		label=$mode/$(echo "$target" | sed 's|.*Hello\\.|.|')
+		case $target in
+			*.dex) label="$mode dex" ;;
+			*) label="$mode jar" ;;
+		esac
 		echo "==> ART_MODE=$mode  arg: $target"
 		# shellcheck disable=SC2086
 		if OUT=$(ART_MODE=$mode "$APPIMAGE" $target Hello 2>&1); then
