@@ -51,9 +51,17 @@ IMG=$DL/x86_64/system.ext4
 
 say "reading the parts of the system partition we need"
 rdump() { mkdir -p "$2"; debugfs -R "rdump $1 $2" "$IMG" >/dev/null 2>&1 || true; }
-rdump /lib64 "$SYS/lib64"
-rdump /etc "$SYS/etc"
-rdump /apex "$SYS/apex"
+
+# Some images keep the tree in the partition root, others under /system.
+PREF=
+debugfs -R "dump /system/build.prop $WORK/.probe" "$IMG" >/dev/null 2>&1 || true
+[ -s "$WORK/.probe" ] && PREF=/system
+rm -f "$WORK/.probe"
+say "system partition layout: /${PREF#/}"
+
+rdump "$PREF/lib64" "$SYS/lib64"
+rdump "$PREF/etc" "$SYS/etc"
+rdump "$PREF/apex" "$SYS/apex"
 
 # ------------------------------------------------------------ apex payloads --
 unpack_apex() {
@@ -62,6 +70,11 @@ unpack_apex() {
 	[ -f "$out/apex_manifest.pb" ] && return 0
 	src=$SYS/apex/$name.apex
 	[ -s "$src" ] || src=$SYS/apex/$name.capex
+	if [ ! -s "$src" ]; then
+		echo "no $name.apex or $name.capex in the system partition" >&2
+		ls "$SYS/apex" >&2
+		exit 1
+	fi
 
 	say "unpacking $name"
 	tmp=$APX/.tmp.$name
