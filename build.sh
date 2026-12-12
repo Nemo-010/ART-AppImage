@@ -94,7 +94,8 @@ unpack_apex() {
 	# a compressed apex keeps the real one inside original_apex
 	if [ -f "$tmp/original_apex" ]; then
 		unzip -o -q "$tmp/original_apex" -d "$tmp/orig"
-		mv "$tmp/orig"/* "$tmp/"
+		# both archives carry a META-INF, so merge instead of moving
+		cp -a "$tmp/orig"/. "$tmp"/
 		rm -rf "$tmp/orig" "$tmp/original_apex"
 	fi
 	if [ -f "$tmp/apex_payload.img" ]; then
