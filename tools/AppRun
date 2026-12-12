@@ -24,6 +24,19 @@ esac
 
 # The AppImage is mounted read-only but ART wants a writable dalvik-cache, so
 # everything it writes goes into a portable directory instead.
+# The AppImage sets X-AppImage-Version in the desktop entry, which is inside the
+# read-only mount; read it when it is there, otherwise say nothing rather than
+# inventing a number.
+# uruntime exports APPIMAGE, so $0 inside the mount is not what the user typed
+SELF=${APPIMAGE:+$(basename "$APPIMAGE")}
+SELF=${SELF:-ART.AppImage}
+APPNAME_TEXT=${SELF%.AppImage}
+VERSION_TEXT=
+if [ -f "$HERE/art.desktop" ]; then
+	version=$(awk -F= '/^X-AppImage-Version=/{print $2; exit}' "$HERE/art.desktop")
+	[ -n "${version:-}" ] && VERSION_TEXT=" $version"
+fi
+
 CACHE=${ART_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/art-appimage}
 DATA=$CACHE/data
 mkdir -p "$DATA/misc/apexdata/com.android.art/dalvik-cache/$ISA" 2>/dev/null || true
@@ -63,17 +76,42 @@ fi
 
 # ./ART.AppImage file.dex Class  ->  ./ART.AppImage -cp file.dex Class
 case ${1:-} in
+	-h|--help)
+		cat <<HELP
+$APPNAME_TEXT$VERSION_TEXT - Android Runtime on bundled bionic libc
+
+  $SELF FILE.dex CLASS [ARGS...]     run CLASS from FILE.dex
+  $SELF -cp FILE.jar CLASS [ARGS...] run CLASS from a jar or a dex
+  $SELF --dalvikvm-help              ART's own option list
+
+FILE.dex is shorthand for "-cp FILE.dex", so the two forms are the same call.
+Anything else after the first argument is passed to ART unchanged, so the usual
+dalvikvm options (-Xint, -Xmx, -Xbootclasspath:, -Dprop=value, -verbose:...) work.
+
+Environment:
+  ART_MODE=imageless|int|image    how ART loads its boot class path
+                                  (default imageless; image is unsupported)
+  ART_LIST=1                      print the linker's view of the payload
+  ART_CACHE_DIR=DIR               where the writable dalvik-cache lives
+                                  (default \$XDG_CACHE_HOME/art-appimage)
+  APPIMAGE_DEBUG=1                write a debug log for a bug report
+HELP
+		exit 0
+		;;
+	--dalvikvm-help)
+		set -- -help
+		;;
 	*.dex)
 		dex=$1
 		shift
 		case ${1:-} in
-			'') echo "usage: $0 FILE.dex CLASS [args...]" >&2; exit 2 ;;
+			'') echo "usage: $SELF FILE.dex CLASS [args...]" >&2; exit 2 ;;
 		esac
 		set -- -cp "$dex" "$@"
 		;;
 	'')
-		echo "usage: $0 FILE.dex CLASS [args...]" >&2
-		echo "       ART_LIST=1 $0   to show the linker's view of the payload" >&2
+		echo "usage: $SELF FILE.dex CLASS [args...]" >&2
+		echo "       $SELF --help" >&2
 		exit 2
 		;;
 esac

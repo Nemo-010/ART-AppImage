@@ -25,6 +25,21 @@ with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[1], "classes.dex")
 PY
 
+# The front door has to be ours: --help and -h must not fall through to
+# dalvikvm, which only understands -help and prints "Unknown argument".
+echo "==> argument handling"
+if ! "$APPIMAGE" --help 2>&1 | grep -q -- "--dalvikvm-help"; then
+	echo "==> FAILED: --help did not print this project's usage" >&2
+	"$APPIMAGE" --help 2>&1 | sed 's/^/    | /' | head -5
+	exit 1
+fi
+echo "    --help OK"
+if ! "$APPIMAGE" --dalvikvm-help 2>&1 | grep -q "dalvikvm: \[options\]"; then
+	echo "==> FAILED: --dalvikvm-help did not reach dalvikvm" >&2
+	exit 1
+fi
+echo "    --dalvikvm-help OK"
+
 # The closure check earns its place: ART_LIST ran before LD_LIBRARY_PATH was
 # exported for a while, and every library looked missing.
 echo "==> dependency closure"
