@@ -1,0 +1,57 @@
+#!/bin/sh
+# AppRun: hand a .dex to ART, running entirely on the bundled bionic libc.
+#
+#   ART.AppImage Hello.dex Hello            # class Hello from Hello.dex
+#   ART.AppImage Hello.dex Hello arg1 ...   # with arguments
+#   ART.AppImage -cp foo.dex:bar.dex Hello  # plain dalvikvm arguments
+set -eu
+
+HERE=${APPDIR:-$(cd "$(dirname "$0")" && pwd)}
+ANDROID=$HERE/android
+R=$ANDROID/apex/com.android.runtime
+A=$ANDROID/apex/com.android.art
+CS=$ANDROID/apex/com.android.conscrypt
+SYS=$ANDROID/system
+ST=$ANDROID/apex/com.android.os.statsd
+
+case $(uname -m) in
+	x86_64|amd64) ISA=x86_64 ;;
+	aarch64|arm64) ISA=arm64 ;;
+	*) ISA=$(uname -m) ;;
+esac
+
+# The AppImage is mounted read-only but ART wants a writable dalvik-cache, so
+# everything it writes goes into a portable directory instead.
+CACHE=${ART_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/art-appimage}
+DATA=$CACHE/data
+mkdir -p "$DATA/misc/apexdata/com.android.art/dalvik-cache/$ISA" 2>/dev/null || true
+
+# ./ART.AppImage file.dex Class  ->  ./ART.AppImage -cp file.dex Class
+case ${1:-} in
+	*.dex)
+		dex=$1
+		shift
+		case ${1:-} in
+			'') echo "usage: $0 FILE.dex CLASS [args...]" >&2; exit 2 ;;
+		esac
+		set -- -cp "$dex" "$@"
+		;;
+	'')
+		echo "usage: $0 FILE.dex CLASS [args...]" >&2
+		exit 2
+		;;
+esac
+
+export LD_LIBRARY_PATH="$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$ST/lib64"
+export ANDROID_ROOT="$SYS"
+export ANDROID_DATA="$DATA"
+export ANDROID_ART_ROOT="$A"
+# DEX2OATBOOTCLASSPATH has to stay a strict prefix of BOOTCLASSPATH: ART
+# derives the first mainline framework jar from the difference and aborts if
+# there is none.
+export DEX2OATBOOTCLASSPATH="$A/javalib/core-oj.jar:$A/javalib/core-libart.jar"
+export BOOTCLASSPATH="$DEX2OATBOOTCLASSPATH:$CS/javalib/conscrypt.jar"
+
+exec "$R/bin/linker64" "$A/bin/dalvikvm64" \
+	-Ximage:"$SYS/framework/boot.art" \
+	"$@"

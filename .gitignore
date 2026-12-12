@@ -1,0 +1,4 @@
+build/
+ART-*.AppImage
+*.squashfs
+__pycache__/

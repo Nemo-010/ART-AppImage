@@ -1,0 +1,53 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            e2fsprogs squashfs-tools zstd unzip curl python3 file
+
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: build/dl/sysimg.zip
+          key: sysimg-x86_64-34_r04
+
+      - name: Build
+        run: |
+          VERSION=${GITHUB_REF_NAME//\//-}
+          VERSION=${VERSION:-0.1}
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          ./build.sh
+
+      - name: Boot check
+        run: ./test.sh ART-"$VERSION"-x86_64.AppImage
+
+      - name: Report
+        if: always()
+        run: |
+          echo '### $(du -h ART-*.AppImage | cut -f1) AppImage'
+          ls -l ART-*.AppImage
+          if [ -f build/logd.txt ]; then
+            echo '--- ART log'
+            tr -d '\0' < build/logd.txt | tail -40
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ART-${{ env.VERSION }}-x86_64.AppImage
+          path: ART-*.AppImage
+          if-no-files-found: error

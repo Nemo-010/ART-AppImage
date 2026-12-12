@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ART
+GenericName=Android Runtime
+Comment=Run a standalone .dex file with Android Runtime on bundled bionic libc
+Exec=art %f
+Terminal=true
+Categories=Development;Java;
+Keywords=android;art;dex;dalvik;
+MimeType=application/x-dex;
