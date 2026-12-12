@@ -53,7 +53,7 @@ Environment:
                                   (default imageless)
   ART_LIST=1                      print the linker's view of the payload
   BIONIC_DATA=DIR                 writable dalvik-cache and data directory
-                                  (default \\$XDG_CACHE_HOME/bionic-data)
+                                  (default \$XDG_CACHE_HOME/bionic-data)
   APPIMAGE_DEBUG=1                write a debug log for a bug report
 HELP
 		exit 0
