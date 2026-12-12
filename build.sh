@@ -157,7 +157,7 @@ ls -l "$BOOT/x86_64"
 say "assembling the AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$ANDROID/apex" "$ANDROID/system/etc" "$ANDROID/system/lib64" \
-	"$ANDROID/system/framework" "$ANDROID/data" "$APPDIR/bin"
+	"$ANDROID/system/framework" "$APPDIR/bin"
 
 for name in $APEXES; do
 	cp -a "$APX/$name" "$ANDROID/apex/$name"
@@ -187,7 +187,13 @@ keep_only "$ANDROID/apex/com.android.conscrypt" javalib apex_manifest.pb
 keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 
 [ -f "$SYS/etc/boot-image.prof" ] && cp -a "$SYS/etc/boot-image.prof" "$ANDROID/system/etc/"
-[ -f "$SYS/etc/public.libraries.txt" ] && cp -a "$SYS/etc/public.libraries.txt" "$ANDROID/system/etc/"
+
+# Deliberately not shipping /system/etc/public.libraries.txt: ART preloads every
+# library it lists, and each dlopen goes through the linker's "system"
+# namespace, which does not exist without an ld.config.txt at a path that is
+# compiled into the linker. Without the file ART logs one warning and carries on
+# (tools/fakelogd.py), which is exactly what a .dex runner wants.
+rm -f "$ANDROID/system/etc/public.libraries.txt"
 
 for lib in $SYS_LIBS; do
 	if [ -f "$SYS/lib64/$lib" ]; then
