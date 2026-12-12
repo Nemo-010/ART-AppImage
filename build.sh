@@ -131,7 +131,10 @@ export ANDROID_I18N_ROOT=$APX/com.android.i18n
 export ANDROID_CONSCRYPT_ROOT=$APX/com.android.conscrypt
 export ANDROID_TZDATA_ROOT=$APX/com.android.tzdata
 export ART_APEX_DATA=$WORK/data/misc/apexdata/com.android.art
-export BOOTCLASSPATH=$A/javalib/core-oj.jar:$A/javalib/core-libart.jar:$CS/javalib/conscrypt.jar
+# device order: core-oj, core-libart, core-icu4j, conscrypt. The prefix rule
+# makes core-icu4j the "first mainline framework library", which only matters
+# for naming a boot image extension.
+export BOOTCLASSPATH=$A/javalib/core-oj.jar:$A/javalib/core-libart.jar:$APX/com.android.i18n/javalib/core-icu4j.jar:$CS/javalib/conscrypt.jar
 export DEX2OATBOOTCLASSPATH=$A/javalib/core-oj.jar:$A/javalib/core-libart.jar
 mkdir -p "$ANDROID_DATA"
 
@@ -197,7 +200,10 @@ keep_only "$ANDROID/apex/com.android.conscrypt" javalib apex_manifest.pb
 keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 # libjavacore loads libicu_jni.so, which lives in the i18n apex, and ART treats a
 # failed LoadNativeLibrary as fatal
-keep_only "$ANDROID/apex/com.android.i18n" lib64 etc apex_manifest.pb
+keep_only "$ANDROID/apex/com.android.i18n" lib64 etc javalib apex_manifest.pb
+# libicu_jni.so registers JNI methods on com.android.icu.text.TimeZoneNamesNative,
+# which lives in core-icu4j.jar and is part of the boot class path on a device
+keep_only "$ANDROID/apex/com.android.i18n/javalib" core-icu4j.jar
 keep_only "$ANDROID/apex/com.android.i18n/lib64" libicu.so libicu_jni.so libicui18n.so libicuuc.so
 # libcore refuses to start without a timezone database
 keep_only "$ANDROID/apex/com.android.tzdata" etc apex_manifest.pb

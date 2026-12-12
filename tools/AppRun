@@ -71,7 +71,8 @@ export ART_APEX_DATA="$DATA/misc/apexdata/com.android.art"
 # derives the first mainline framework jar from the difference and aborts if
 # there is none.
 export DEX2OATBOOTCLASSPATH="$A/javalib/core-oj.jar:$A/javalib/core-libart.jar"
-export BOOTCLASSPATH="$DEX2OATBOOTCLASSPATH:$CS/javalib/conscrypt.jar"
+# device order: core-oj, core-libart, core-icu4j, conscrypt
+export BOOTCLASSPATH="$DEX2OATBOOTCLASSPATH:$I18N/javalib/core-icu4j.jar:$CS/javalib/conscrypt.jar"
 
 # ART wants to dlopen the boot image's OAT through the linker's "system"
 # namespace, which only exists when the linker has an ld.config.txt -- and that
