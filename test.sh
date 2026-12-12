@@ -13,7 +13,7 @@ APPIMAGE=${1:-$(ls ART-*.AppImage 2>/dev/null | head -1)}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-MSG="Hello from bionic ART $RANDOM"
+MSG="Hello from bionic ART $$"
 python3 tools/mkdex.py "$TMP/Hello.dex" "$MSG" >/dev/null
 
 echo "==> running $APPIMAGE with $TMP/Hello.dex"
