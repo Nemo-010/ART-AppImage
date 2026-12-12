@@ -14,6 +14,7 @@ CS=$ANDROID/apex/com.android.conscrypt
 SYS=$ANDROID/system
 ST=$ANDROID/apex/com.android.os.statsd
 I18N=$ANDROID/apex/com.android.i18n
+TZ=$ANDROID/apex/com.android.tzdata
 
 case $(uname -m) in
 	x86_64|amd64) ISA=x86_64 ;;
@@ -54,9 +55,18 @@ export LD_LIBRARY_PATH="$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$ST/lib64:$
 # exists on a device; the shim answers that call with a plain dlopen instead.
 # See tools/bionicfix.c -- it is the only reason this needs no namespace.
 export LD_PRELOAD="$ANDROID/lib64/libbionicfix.so"
+# All of these are read from the environment, which is why nothing has to live at
+# a compiled-in absolute path and no namespace is needed. A missing one is fatal
+# inside the runtime and the message does not say which, so they are all set.
 export ANDROID_ROOT="$SYS"
+export SYSTEM_EXT_ROOT="$SYS"
 export ANDROID_DATA="$DATA"
+export ANDROID_EXPAND="$DATA"
 export ANDROID_ART_ROOT="$A"
+export ANDROID_I18N_ROOT="$I18N"
+export ANDROID_CONSCRYPT_ROOT="$CS"
+export ANDROID_TZDATA_ROOT="$TZ"
+export ART_APEX_DATA="$DATA/misc/apexdata/com.android.art"
 # DEX2OATBOOTCLASSPATH has to stay a strict prefix of BOOTCLASSPATH: ART
 # derives the first mainline framework jar from the difference and aborts if
 # there is none.

@@ -27,7 +27,7 @@ libbase.so libutils.so libhardware.so libz.so libziparchive.so
 libartpalette-system.so libnativebridge.so libnativeloader.so libproperties.so"
 
 APEXES="com.android.runtime com.android.art com.android.conscrypt com.android.os.statsd\
- com.android.i18n"
+ com.android.i18n com.android.tzdata"
 
 DL=$WORK/dl
 SYS=$WORK/system
@@ -119,9 +119,18 @@ A=$APX/com.android.art
 CS=$APX/com.android.conscrypt
 
 export LD_LIBRARY_PATH=$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$APX/com.android.os.statsd/lib64:$APX/com.android.i18n/lib64
+# Every root ART and libcore read is an environment variable, so nothing has to
+# live at a compiled-in absolute path. Written out in full because a missing one
+# is a fatal error deep inside the runtime, and the messages do not say which.
 export ANDROID_ROOT=$SYS
+export SYSTEM_EXT_ROOT=$SYS
 export ANDROID_DATA=$WORK/data
+export ANDROID_EXPAND=$WORK/data
 export ANDROID_ART_ROOT=$A
+export ANDROID_I18N_ROOT=$APX/com.android.i18n
+export ANDROID_CONSCRYPT_ROOT=$APX/com.android.conscrypt
+export ANDROID_TZDATA_ROOT=$APX/com.android.tzdata
+export ART_APEX_DATA=$WORK/data/misc/apexdata/com.android.art
 export BOOTCLASSPATH=$A/javalib/core-oj.jar:$A/javalib/core-libart.jar:$CS/javalib/conscrypt.jar
 export DEX2OATBOOTCLASSPATH=$A/javalib/core-oj.jar:$A/javalib/core-libart.jar
 mkdir -p "$ANDROID_DATA"
@@ -190,6 +199,8 @@ keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 # failed LoadNativeLibrary as fatal
 keep_only "$ANDROID/apex/com.android.i18n" lib64 etc apex_manifest.pb
 keep_only "$ANDROID/apex/com.android.i18n/lib64" libicu.so libicu_jni.so libicui18n.so libicuuc.so
+# libcore refuses to start without a timezone database
+keep_only "$ANDROID/apex/com.android.tzdata" etc apex_manifest.pb
 
 [ -f "$SYS/etc/boot-image.prof" ] && cp -a "$SYS/etc/boot-image.prof" "$ANDROID/system/etc/"
 
