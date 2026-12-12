@@ -1,12 +1,45 @@
 # ART AppImage
 
-Run standalone `.dex` files on any Linux desktop with **Android Runtime on
-bionic libc** — no Android device, no APK, no framework, no host libc in the
-path.
+Android Runtime bundled with **bionic libc**, so a standalone `.dex` can be
+executed on a normal Linux desktop. Not an APK runner: no framework, no zygote,
+no host libc — ART used as a language runtime.
+
+## Status: builds, does not boot yet
+
+`build.sh` produces a 15 MB AppImage that contains real ART and real bionic, and
+`dalvikvm64` gets as far as creating a runtime. It then stops, because ART is
+built for a device and hits an assumption that cannot be satisfied from inside
+an AppImage mount:
+
+```
+android::nativeloader::InitDefaultPublicLibraries
+  -> OpenSystemLibrary() -> android_get_exported_namespace("default") == nullptr
+     LOG_ALWAYS_FATAL("Failed to get system namespace for loading %s")
+```
+
+`OpenSystemLibrary()` only works when the linker has an **exported namespace**,
+and the linker only creates namespaces from an `ld.config.txt` at
+`/linkerconfig/ld.config.txt` — a path compiled into the binary, with no
+environment override in production builds (`LD_CONFIG_FILE` exists only under
+`USE_LD_CONFIG_FILE`). Without that file `init_default_namespace_no_config()`
+creates the default namespace but never exports or names it.
+
+Every way around it has the same shape, so pick one:
+
+1. **Private root.** Launch through something that can synthesise `/apex`,
+   `/system`, `/data`, `/dev/socket` and `/linkerconfig/ld.config.txt`: bundled
+   `bwrap`, or a small static launcher doing `unshare(CLONE_NEWUSER |
+   CLONE_NEWNS)` + tmpfs root + recursive binds + `pivot_root`. Needs
+   unprivileged user namespaces on the target. This keeps the prebuilt
+   binaries and is the shortest path.
+2. **Patch ART**, the way
+   [art_standalone](https://gitlab.com/android_translation_layer/art_standalone)
+   does. Costs an AOSP/ART build, which the emulator image was chosen to avoid.
+
+Everything below is what already works and what was learned getting there.
 
 ```sh
-./ART-0.1-x86_64.AppImage Hello.dex Hello
-# Hello from bionic ART
+./ART-0.1-x86_64.AppImage Hello.dex Hello   # once the above is solved
 ```
 
 This is the mirror image of a normal AppImage: instead of shipping glibc so that
@@ -69,8 +102,10 @@ carves the `system` logical partition out of the GPT disk image
 trims the payload to what ART actually needs, and appends a squashfs to
 [uruntime](https://github.com/VHSgunzo/uruntime).
 
-CI does the same thing on every push and boots the result against a freshly
-generated `.dex`, so a build that does not actually run ART fails the workflow.
+CI does the same thing on every push and tries to boot the result against a
+freshly generated `.dex` in three different ART modes. The boot check is marked
+`continue-on-error` while the namespace problem above is open: it reports what
+failed, publishes the artifact either way, and does not block the build.
 
 ## Notes for anyone extending this
 

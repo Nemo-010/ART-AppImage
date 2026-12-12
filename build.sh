@@ -188,15 +188,13 @@ keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 
 [ -f "$SYS/etc/boot-image.prof" ] && cp -a "$SYS/etc/boot-image.prof" "$ANDROID/system/etc/"
 
-# public.libraries.txt has to exist (libnativeloader reads it and aborts when it
-# cannot) but every library it preloads is dlopened through the linker's
-# "system" namespace, which does not exist without an ld.config.txt at a
-# compiled-in path. Marking every entry nopreload keeps the file valid and makes
-# the preload list empty, which is what a .dex runner wants.
-if [ -f "$SYS/etc/public.libraries.txt" ]; then
-	sed -e 's/^[[:space:]]*\([^#].*\)[[:space:]]*$/\1 nopreload/' \
-		"$SYS/etc/public.libraries.txt" >"$ANDROID/system/etc/public.libraries.txt"
-fi
+# public.libraries.txt has to exist and parse -- libnativeloader reads it and
+# LOG_ALWAYS_FATALs on failure -- but any entry in it is preloaded through the
+# linker's "system" namespace, and an empty list is fatal too because Split("")
+# yields one empty soname. See README: this is where unpatched ART stops.
+cat >"$ANDROID/system/etc/public.libraries.txt" <<'EOF'
+# ART as a .dex runner ships no preloadable public libraries.
+EOF
 
 for lib in $SYS_LIBS; do
 	if [ -f "$SYS/lib64/$lib" ]; then
