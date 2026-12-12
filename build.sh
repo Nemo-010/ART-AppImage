@@ -23,7 +23,8 @@ case $WORK in /*) ;; *) WORK=$(pwd)/$WORK ;; esac
 # line from linker64, which is cheap to fix.
 SYS_LIBS="liblog.so libcutils.so libprocessgroup.so libselinux.so libcgrouprc.so
 libpcre2.so libpackagelistparser.so libtombstoned_client.so libstatssocket.so
-libbase.so libutils.so libhardware.so libz.so libicu.so"
+libbase.so libutils.so libhardware.so libz.so libziparchive.so
+libartpalette-system.so libnativebridge.so libnativeloader.so libproperties.so"
 
 APEXES="com.android.runtime com.android.art com.android.conscrypt com.android.os.statsd"
 
@@ -189,7 +190,11 @@ keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 [ -f "$SYS/etc/public.libraries.txt" ] && cp -a "$SYS/etc/public.libraries.txt" "$ANDROID/system/etc/"
 
 for lib in $SYS_LIBS; do
-	[ -f "$SYS/lib64/$lib" ] && cp -a "$SYS/lib64/$lib" "$ANDROID/system/lib64/" || true
+	if [ -f "$SYS/lib64/$lib" ]; then
+		cp -a "$SYS/lib64/$lib" "$ANDROID/system/lib64/"
+	else
+		echo "  ! $lib is not in the system partition"
+	fi
 done
 
 # Walk the DT_NEEDED closure of every bundled ELF and pull in whatever is still
