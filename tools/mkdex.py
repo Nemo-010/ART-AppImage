@@ -255,8 +255,8 @@ def build(message):
     header += struct.pack("<I", 0)          # checksum
     header += b"\x00" * 20                  # signature
     header += struct.pack("<III", file_size, HEADER_SIZE, 0x12345678)
-    header += struct.pack("<II", 0, 0)      # link_size, link_off
-    header += struct.pack("<II", map_off, 0)  # map_off, string_ids_size
+    header += struct.pack("<II", 0, 0)          # link_size, link_off
+    header += struct.pack("<II", map_off, n_strings)  # map_off, string_ids_size
     header += struct.pack("<I", string_ids_off)
     header += struct.pack("<II", n_types, type_ids_off)
     header += struct.pack("<II", n_protos, proto_ids_off)
@@ -268,6 +268,15 @@ def build(message):
 
     dex = bytearray(header)
     dex += body
+
+    # ART's verifier rejects a size/off pair where the size is zero and the
+    # offset is not, which is exactly what a misplaced header field looks like.
+    for name, size_off in (("string", 0x38), ("type", 0x40), ("proto", 0x48),
+                           ("field", 0x50), ("method", 0x58), ("class_defs", 0x60)):
+        size, off = struct.unpack_from("<II", dex, size_off)
+        assert size > 0, f"{name}-ids size is zero"
+        assert off > 0, f"{name}-ids offset is zero"
+    assert struct.unpack_from("<I", dex, 0x34)[0] == map_off
     # signature covers everything after itself, checksum everything after itself
     dex[12:32] = hashlib.sha1(bytes(dex[32:])).digest()
     dex[8:12] = struct.pack("<I", zlib.adler32(bytes(dex[12:])) & 0xFFFFFFFF)
