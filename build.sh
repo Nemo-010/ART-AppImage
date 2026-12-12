@@ -188,12 +188,15 @@ keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 
 [ -f "$SYS/etc/boot-image.prof" ] && cp -a "$SYS/etc/boot-image.prof" "$ANDROID/system/etc/"
 
-# Deliberately not shipping /system/etc/public.libraries.txt: ART preloads every
-# library it lists, and each dlopen goes through the linker's "system"
-# namespace, which does not exist without an ld.config.txt at a path that is
-# compiled into the linker. Without the file ART logs one warning and carries on
-# (tools/fakelogd.py), which is exactly what a .dex runner wants.
-rm -f "$ANDROID/system/etc/public.libraries.txt"
+# public.libraries.txt has to exist (libnativeloader reads it and aborts when it
+# cannot) but every library it preloads is dlopened through the linker's
+# "system" namespace, which does not exist without an ld.config.txt at a
+# compiled-in path. Marking every entry nopreload keeps the file valid and makes
+# the preload list empty, which is what a .dex runner wants.
+if [ -f "$SYS/etc/public.libraries.txt" ]; then
+	sed -e 's/^[[:space:]]*\([^#].*\)[[:space:]]*$/\1 nopreload/' \
+		"$SYS/etc/public.libraries.txt" >"$ANDROID/system/etc/public.libraries.txt"
+fi
 
 for lib in $SYS_LIBS; do
 	if [ -f "$SYS/lib64/$lib" ]; then
