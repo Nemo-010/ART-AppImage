@@ -2,8 +2,8 @@
 # AppRun: hand a .dex to ART, running entirely on the bundled bionic libc.
 #
 #   ART.AppImage Hello.dex Hello            # class Hello from Hello.dex
-#   ART.AppImage Hello.dex Hello arg1 ...   # with arguments
-#   ART.AppImage -cp foo.dex:bar.dex Hello  # plain dalvikvm arguments
+#   ART.AppImage -cp foo.jar Hello          # plain dalvikvm arguments
+#   ART_LIST=1 ART.AppImage                 # print the linker's view instead
 set -eu
 
 HERE=${APPDIR:-$(cd "$(dirname "$0")" && pwd)}
@@ -28,28 +28,9 @@ CACHE=${ART_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/art-appimage}
 DATA=$CACHE/data
 mkdir -p "$DATA/misc/apexdata/com.android.art/dalvik-cache/$ISA" 2>/dev/null || true
 
-# ART_LIST=1 prints the dependency closure instead of running anything, which
-# is the quickest way to see whether the payload is complete.
-if [ "${ART_LIST:-}" = 1 ]; then
-	exec "$R/bin/linker64" --list "$A/bin/dalvikvm64"
-fi
-
-# ./ART.AppImage file.dex Class  ->  ./ART.AppImage -cp file.dex Class
-case ${1:-} in
-	*.dex)
-		dex=$1
-		shift
-		case ${1:-} in
-			'') echo "usage: $0 FILE.dex CLASS [args...]" >&2; exit 2 ;;
-		esac
-		set -- -cp "$dex" "$@"
-		;;
-	'')
-		echo "usage: $0 FILE.dex CLASS [args...]" >&2
-		exit 2
-		;;
-esac
-
+# Everything below is exported before anything is executed. The linker only sees
+# paths that exist at the moment it runs, so setting these late looks exactly
+# like a missing library.
 export LD_LIBRARY_PATH="$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$ST/lib64:$I18N/lib64:$ANDROID/lib64"
 # Device ART preloads public libraries through a linker namespace that only
 # exists on a device; the shim answers that call with a plain dlopen instead.
@@ -67,18 +48,41 @@ export ANDROID_I18N_ROOT="$I18N"
 export ANDROID_CONSCRYPT_ROOT="$CS"
 export ANDROID_TZDATA_ROOT="$TZ"
 export ART_APEX_DATA="$DATA/misc/apexdata/com.android.art"
-# DEX2OATBOOTCLASSPATH has to stay a strict prefix of BOOTCLASSPATH: ART
-# derives the first mainline framework jar from the difference and aborts if
-# there is none.
+# DEX2OATBOOTCLASSPATH has to stay a strict prefix of BOOTCLASSPATH: ART derives
+# the first mainline framework jar from the difference and aborts if there is
+# none. Device order is core-oj, core-libart, core-icu4j, conscrypt.
 export DEX2OATBOOTCLASSPATH="$A/javalib/core-oj.jar:$A/javalib/core-libart.jar"
-# device order: core-oj, core-libart, core-icu4j, conscrypt
 export BOOTCLASSPATH="$DEX2OATBOOTCLASSPATH:$I18N/javalib/core-icu4j.jar:$CS/javalib/conscrypt.jar"
+
+# ART_LIST=1 prints the dependency closure instead of running anything, which is
+# the quickest way to see whether the payload is complete. It has to come after
+# LD_LIBRARY_PATH is exported, or it reports the payload as missing itself.
+if [ "${ART_LIST:-}" = 1 ]; then
+	exec "$R/bin/linker64" --list "$A/bin/dalvikvm64"
+fi
+
+# ./ART.AppImage file.dex Class  ->  ./ART.AppImage -cp file.dex Class
+case ${1:-} in
+	*.dex)
+		dex=$1
+		shift
+		case ${1:-} in
+			'') echo "usage: $0 FILE.dex CLASS [args...]" >&2; exit 2 ;;
+		esac
+		set -- -cp "$dex" "$@"
+		;;
+	'')
+		echo "usage: $0 FILE.dex CLASS [args...]" >&2
+		echo "       ART_LIST=1 $0   to show the linker's view of the payload" >&2
+		exit 2
+		;;
+esac
 
 # ART wants to dlopen the boot image's OAT through the linker's "system"
 # namespace, which only exists when the linker has an ld.config.txt -- and that
-# file lives at a compiled-in path on a real device. Running without a boot
-# image sidesteps it, at the cost of verifying the boot class path from the jars
-# on every start.
+# file lives at a compiled-in path on a real device. Running without a boot image
+# sidesteps it, at the cost of verifying the boot class path from the jars on
+# every start.
 case ${ART_MODE:-imageless} in
 	image) set -- -Ximage:"$SYS/framework/boot.art" "$@" ;;
 	imageless) set -- -Xforcejitzygote "$@" ;;

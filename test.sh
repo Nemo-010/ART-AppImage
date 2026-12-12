@@ -25,6 +25,19 @@ with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[1], "classes.dex")
 PY
 
+# The closure check earns its place: ART_LIST ran before LD_LIBRARY_PATH was
+# exported for a while, and every library looked missing.
+echo "==> dependency closure"
+LIST=$(ART_LIST=1 "$APPIMAGE" 2>&1 || true)
+case $LIST in
+	*"not found"*)
+		echo "$LIST" | sed 's/^/    | /'
+		echo "==> FAILED: the payload does not resolve its own libraries" >&2
+		exit 1
+		;;
+esac
+echo "$LIST" | grep '=>' | sed 's/^/    /' | head -20
+
 # Try every combination and report all of them: which one works is not obvious
 # from the outside, and one round trip beats a dozen.
 ok=
