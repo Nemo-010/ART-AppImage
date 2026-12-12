@@ -32,7 +32,13 @@ jobs:
           VERSION=$VERSION ./build.sh
 
       - name: Boot check
-        run: ./test.sh
+        run: |
+          # ART logs only to /dev/socket/logdw, so give it one to write to
+          sudo mkdir -p /dev/socket
+          sudo python3 tools/fakelogd.py /dev/socket/logdw > /tmp/artlog.txt 2>&1 &
+          sleep 1
+          ./test.sh || { echo '--- ART log'; tr -d '\0' < /tmp/artlog.txt | tail -60; exit 1; }
+          echo '--- ART log'; tr -d '\0' < /tmp/artlog.txt | tail -20
 
       - name: Report
         if: always()

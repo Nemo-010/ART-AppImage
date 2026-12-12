@@ -17,6 +17,9 @@ trap 'rm -rf "$TMP"' EXIT
 MSG="Hello from bionic ART $$"
 python3 tools/mkdex.py "$TMP/Hello.dex" "$MSG" >/dev/null
 
+echo "==> dependency closure"
+ART_LIST=1 "$APPIMAGE" 2>&1 || true
+
 echo "==> running $APPIMAGE with $TMP/Hello.dex"
 OUT=$("$APPIMAGE" "$TMP/Hello.dex" Hello 2>&1) || {
 	echo "--- output"
