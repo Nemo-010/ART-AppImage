@@ -57,8 +57,46 @@ both are configured entirely by environment variables, so a project's
 | --- | --- | --- |
 | payload | a glibc ELF for the host | a bionic ELF for Android |
 | libraries | `ldd` closure from the host | closure from a prebuilt Android system image |
-| loader | host `ld.so` (or sharun's) | the bundled bionic `linker64` |
+| loader | host `ld.so`, via [userland-execve](https://github.com/pkgforge-dev/userland-execve-rust) | the bundled bionic `linker64`, via `execve(2)` |
+| `/proc/self/exe` | fixed by userland-execve | **still points at the loader** — see below |
 | needs | nothing special | the one interposer below, and no container |
+
+### Anylinux-sharun is not used, and that has a cost
+
+[Anylinux-sharun](https://github.com/pkgforge-dev/Anylinux-sharun) is the
+runtime behind `quick-sharun`'s deployment. It is not part of this AppImage and
+cannot be, for one reason: **sharun is a static musl binary that execs the
+glibc `ld.so` inside the AppDir.** A bionic payload has to be loaded by the
+bionic linker instead, and sharun has no code path for that — a search of its
+tree for `bionic`, `android`, `linker64` or `apex` finds nothing.
+
+The FAQ's `/proc/self/exe` problem is real here, and it is not worked around.
+Because `AppRun` does `execve(2)` on `linker64`, the kernel sets
+`/proc/self/exe` (and `AT_EXECFN`) to `.../android/bin/linker64`, so any payload
+that asks "what am I?" gets the loader. Measured on this project's own payload:
+
+```
+PAYLOAD: /proc/self/exe -> /tmp/fin/AppDir/android/bin/linker64
+AT_EXECFN              -> /tmp/fin/AppDir/android/bin/linker64
+```
+
+On a device both would say `/apex/com.android.art/bin/dalvikvm64`. sharun fixes
+exactly this for glibc by replacing `execve(2)` with
+[userland-execve](https://github.com/pkgforge-dev/userland-execve-rust), which
+lets it choose what the kernel reports.
+
+It does not bite here yet, and that is luck rather than design: of the bundled
+payload only bionic's own `libc.so` and `linker64` mention `/proc/self/exe` at
+all, and neither Android Runtime nor `dalvikvm64` consults it or `AT_EXECFN`.
+The things that break first on glibc payloads — window classes, self-relaunch,
+resource lookup next to the executable — are GUI and APK concerns, which this
+AppImage deliberately does not have.
+
+**A bionic payload that does read `/proc/self/exe` will break**, and the same
+two answers apply as for glibc: interpose the reader (a small
+`readlink`/`getauxval` interposer over `libbionicfix.c` would do for most cases),
+or bring in a userland `execve` equivalent. Neither is implemented; see the
+Limits section. Anyone building a GUI bionic AppImage should expect to need it.
 
 ## Using it in a new project
 
@@ -268,6 +306,10 @@ which cost a CI run to learn:
   but that path is untested.
 - No GUI, no audio, no framework network stack: this is ART as a language
   runtime, used from a terminal.
+- **`/proc/self/exe` points at the loader**, not the payload, because nothing
+  replaces `execve(2)` the way Anylinux-sharun does for glibc. Harmless for ART
+  (nothing in the payload reads it) and fatal for a payload that does. Fixing it
+  means a `readlink`/`getauxval` interposer or a userland-execve equivalent.
 - No icon of its own exists, so the build takes quick-sharun's `ICON=DUMMY` path:
   an empty placeholder named after the desktop entry's `Icon=` key, plus
   `.DirIcon`.
