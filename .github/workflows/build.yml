@@ -27,13 +27,12 @@ jobs:
 
       - name: Build
         run: |
-          VERSION=${GITHUB_REF_NAME//\//-}
-          VERSION=${VERSION:-0.1}
+          VERSION=$(echo "${GITHUB_REF_NAME:-dev}" | tr '/' '-')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          ./build.sh
+          VERSION=$VERSION ./build.sh
 
       - name: Boot check
-        run: ./test.sh ART-"$VERSION"-x86_64.AppImage
+        run: ./test.sh
 
       - name: Report
         if: always()

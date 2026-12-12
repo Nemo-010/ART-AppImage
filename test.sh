@@ -5,7 +5,9 @@
 #   ./test.sh ART-dev-x86_64.AppImage
 set -eu
 
-APPIMAGE=${1:?usage: $0 path/to/AppImage}
+# defaults to the AppImage in the current directory
+APPIMAGE=${1:-$(ls ART-*.AppImage 2>/dev/null | head -1)}
+[ -n "$APPIMAGE" ] || { echo "usage: $0 [path/to/AppImage]" >&2; exit 2; }
 [ -x "$APPIMAGE" ] || chmod +x "$APPIMAGE"
 
 TMP=$(mktemp -d)
