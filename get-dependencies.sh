@@ -29,8 +29,8 @@ get-debloated-pkgs --add-common --prefer-nano
 
 echo "Preparing bionic-sharun..."
 echo "---------------------------------------------------------------"
-# bionic-sharun fetches the Android sources into a shared cache on first use, so
-# this is where a CI cache directory is worth pointing at
-BIONIC_CACHE=${BIONIC_CACHE:-$PWD/build/bionic-cache}
-export BIONIC_CACHE
+# Fetch the Android sources now so a network problem is not mistaken for a build
+# problem later. They go into bionic-sharun's own shared cache
+# ($XDG_CACHE_HOME/bionic-sharun), which the build step then reuses without
+# touching the network.
 ./bionic-sharun.sh --sources
