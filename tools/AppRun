@@ -34,7 +34,11 @@ APPNAME_TEXT=${SELF%.AppImage}
 VERSION_TEXT=
 if [ -f "$HERE/art.desktop" ]; then
 	version=$(awk -F= '/^X-AppImage-Version=/{print $2; exit}' "$HERE/art.desktop")
-	[ -n "${version:-}" ] && VERSION_TEXT=" $version"
+	# only add it when the name does not already carry it
+	case $APPNAME_TEXT in
+		*"$version"*) ;;
+		*) [ -n "${version:-}" ] && VERSION_TEXT=" $version" ;;
+	esac
 fi
 
 CACHE=${ART_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/art-appimage}
