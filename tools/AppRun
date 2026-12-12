@@ -26,6 +26,12 @@ CACHE=${ART_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/art-appimage}
 DATA=$CACHE/data
 mkdir -p "$DATA/misc/apexdata/com.android.art/dalvik-cache/$ISA" 2>/dev/null || true
 
+# ART_LIST=1 prints the dependency closure instead of running anything, which
+# is the quickest way to see whether the payload is complete.
+if [ "${ART_LIST:-}" = 1 ]; then
+	exec "$R/bin/linker64" --list "$A/bin/dalvikvm64"
+fi
+
 # ./ART.AppImage file.dex Class  ->  ./ART.AppImage -cp file.dex Class
 case ${1:-} in
 	*.dex)
@@ -51,12 +57,6 @@ export ANDROID_ART_ROOT="$A"
 # there is none.
 export DEX2OATBOOTCLASSPATH="$A/javalib/core-oj.jar:$A/javalib/core-libart.jar"
 export BOOTCLASSPATH="$DEX2OATBOOTCLASSPATH:$CS/javalib/conscrypt.jar"
-
-# ART_LIST=1 prints the dependency closure instead of running anything, which
-# is the quickest way to see whether the payload is complete.
-if [ "${ART_LIST:-}" = 1 ]; then
-	exec "$R/bin/linker64" --list "$A/bin/dalvikvm64"
-fi
 
 exec "$R/bin/linker64" "$A/bin/dalvikvm64" \
 	-Ximage:"$SYS/framework/boot.art" \

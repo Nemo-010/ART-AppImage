@@ -23,7 +23,7 @@ case $WORK in /*) ;; *) WORK=$(pwd)/$WORK ;; esac
 # line from linker64, which is cheap to fix.
 SYS_LIBS="liblog.so libcutils.so libprocessgroup.so libselinux.so libcgrouprc.so
 libpcre2.so libpackagelistparser.so libtombstoned_client.so libstatssocket.so
-libbase.so libutils.so libhardware.so"
+libbase.so libutils.so libhardware.so libz.so libicu.so"
 
 APEXES="com.android.runtime com.android.art com.android.conscrypt com.android.os.statsd"
 
@@ -190,6 +190,31 @@ keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 
 for lib in $SYS_LIBS; do
 	[ -f "$SYS/lib64/$lib" ] && cp -a "$SYS/lib64/$lib" "$ANDROID/system/lib64/" || true
+done
+
+# Walk the DT_NEEDED closure of every bundled ELF and pull in whatever is still
+# missing from the system partition. Guessing this list by hand means one CI run
+# per forgotten library, and exactly which library ART misses is only visible
+# through logd.
+say "resolving the library closure"
+pass=0
+while [ $pass -lt 5 ]; do
+	pass=$((pass + 1))
+	changed=0
+	needed=$(find "$ANDROID" -type f \( -name '*.so' -o -perm -u+x \) -exec \
+		readelf -d {} + 2>/dev/null |
+		sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u)
+	for lib in $needed; do
+		[ -n "$(find "$ANDROID" -type f -name "$lib" -print -quit)" ] && continue
+		if [ -f "$SYS/lib64/$lib" ]; then
+			cp -a "$SYS/lib64/$lib" "$ANDROID/system/lib64/$lib"
+			echo "  + $lib"
+			changed=1
+		else
+			echo "  ! $lib is not in the system partition"
+		fi
+	done
+	[ $changed = 1 ] || break
 done
 
 cp -a "$BOOT/x86_64" "$ANDROID/system/framework/"
