@@ -50,7 +50,17 @@ fi
 IMG=$DL/x86_64/system.ext4
 
 say "reading the parts of the system partition we need"
-rdump() { mkdir -p "$2"; debugfs -R "rdump $1 $2" "$IMG" >/dev/null 2>&1 || true; }
+# debugfs rdump sometimes recreates the last path component inside the target
+# and sometimes unpacks straight into it, so flatten afterwards either way.
+rdump() {
+	mkdir -p "$2"
+	debugfs -R "rdump $1 $2" "$IMG" >/dev/null 2>&1 || true
+	base=$(basename "$1")
+	if [ -d "$2/$base" ]; then
+		cp -a "$2/$base"/. "$2"/ 2>/dev/null || true
+		rm -rf "${2:?}/$base"
+	fi
+}
 
 # Some images keep the tree in the partition root, others under /system.
 PREF=
