@@ -8,6 +8,7 @@ set -eu
 # defaults to the AppImage in the current directory
 APPIMAGE=${1:-$(ls ART-*.AppImage 2>/dev/null | head -1)}
 [ -n "$APPIMAGE" ] || { echo "usage: $0 [path/to/AppImage]" >&2; exit 2; }
+case $APPIMAGE in */*) ;; *) APPIMAGE=./$APPIMAGE ;; esac
 [ -x "$APPIMAGE" ] || chmod +x "$APPIMAGE"
 
 TMP=$(mktemp -d)
