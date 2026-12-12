@@ -157,7 +157,7 @@ ls -l "$BOOT/x86_64"
 say "assembling the AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$ANDROID/apex" "$ANDROID/system/etc" "$ANDROID/system/lib64" \
-	"$ANDROID/system/framework" "$APPDIR/bin"
+	"$ANDROID/system/framework" "$ANDROID/lib64" "$APPDIR/bin"
 
 for name in $APEXES; do
 	cp -a "$APX/$name" "$ANDROID/apex/$name"
@@ -188,12 +188,16 @@ keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 
 [ -f "$SYS/etc/boot-image.prof" ] && cp -a "$SYS/etc/boot-image.prof" "$ANDROID/system/etc/"
 
-# public.libraries.txt has to exist and parse -- libnativeloader reads it and
-# LOG_ALWAYS_FATALs on failure -- but any entry in it is preloaded through the
-# linker's "system" namespace, and an empty list is fatal too because Split("")
-# yields one empty soname. See README: this is where unpatched ART stops.
+# public.libraries.txt has to exist, parse, and name at least one library that
+# actually loads: an empty file still runs the preload loop once with an empty
+# soname, because base::Split("", ":") yields a single empty string, and the
+# loop treats a null handle as fatal. libc.so is already mapped, so it is the
+# cheapest library to name -- nothing else in the device list exists here.
 cat >"$ANDROID/system/etc/public.libraries.txt" <<'EOF'
-# ART as a .dex runner ships no preloadable public libraries.
+# Public libraries preloaded for ART. libbionicfix turns the namespace lookup
+# inside OpenSystemLibrary into a plain dlopen, so only libraries that exist in
+# this AppImage may be listed here.
+libc.so
 EOF
 
 for lib in $SYS_LIBS; do
@@ -230,6 +234,12 @@ while [ $pass -lt 5 ]; do
 done
 
 cp -a "$BOOT/x86_64" "$ANDROID/system/framework/"
+
+say "building the bionic interposition shim"
+# Freestanding on purpose: no libc, no sysroot, no NDK. The only outside symbol
+# is dlopen, which the bionic libdl.so provides at load time.
+cc -shared -fPIC -nostdlib -fno-builtin -O2 -o "$ANDROID/lib64/libbionicfix.so" tools/bionicfix.c
+readelf -sW "$ANDROID/lib64/libbionicfix.so" | grep -w OpenSystemLibrary
 
 cp tools/mkdex.py "$APPDIR/bin/"
 python3 tools/mkdex.py "$APPDIR/bin/Hello.dex" "Hello from bionic ART" >/dev/null

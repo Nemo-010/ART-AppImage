@@ -48,7 +48,11 @@ case ${1:-} in
 		;;
 esac
 
-export LD_LIBRARY_PATH="$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$ST/lib64"
+export LD_LIBRARY_PATH="$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$ST/lib64:$ANDROID/lib64"
+# Device ART preloads public libraries through a linker namespace that only
+# exists on a device; the shim answers that call with a plain dlopen instead.
+# See tools/bionicfix.c -- it is the only reason this needs no namespace.
+export LD_PRELOAD="$ANDROID/lib64/libbionicfix.so"
 export ANDROID_ROOT="$SYS"
 export ANDROID_DATA="$DATA"
 export ANDROID_ART_ROOT="$A"
