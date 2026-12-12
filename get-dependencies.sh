@@ -1,25 +1,29 @@
 #!/bin/sh
 # Build dependencies for the ART AppImage.
 #
-# This is not a quick-sharun deployment: the payload is a bionic-linked tree
+# The deployment is not quick-sharun's -- the payload is a bionic-linked tree
 # taken from a prebuilt Android system image, not a glibc closure for one host
-# binary, so quick-sharun cannot assemble it. What is installed here is the
-# small set of tools that read an Android disk image and append a squashfs.
+# binary -- but the packaging is: the same pkgforge appimagetool, downloaded by
+# make-appimage.sh. What is installed here is the small set of tools that read an
+# Android disk image.
 set -eu
 
 ARCH=$(uname -m)
 
 echo "Installing package dependencies..."
 echo "---------------------------------------------------------------"
-# e2fsprogs   - debugfs, for the ext4 images inside the system partition
-# squashfs-tools, zstd - the AppImage filesystem
-# zsync       - .zsync for the update information, if available
-# unzip       - apexes are zip files
-# python      - lpcarve.py and mkdex.py
-# binutils    - readelf for the library closure, objcopy-free .upd_info patching
-# gcc         - builds tools/bionicfix.c with -nostdlib
+# e2fsprogs - debugfs, for the ext4 images inside the system partition
+# unzip     - apexes are zip files
+# python    - lpcarve.py and mkdex.py
+# binutils  - readelf for the library closure
+# gcc       - builds tools/bionicfix.c with -nostdlib
+# curl      - the emulator image and appimagetool
+#
+# No squashfs, zstd or zsync tools: pkgforge's appimagetool is a single binary
+# that brings mkdwarfs, uruntime and the SquashFS bits, and writes the .zsync
+# itself.
 pacman -Syu --noconfirm --needed \
-	e2fsprogs squashfs-tools zstd zsync unzip python binutils gcc curl
+	e2fsprogs unzip python binutils gcc curl
 
 echo "---------------------------------------------------------------"
 echo "Building the bionic interposer..."

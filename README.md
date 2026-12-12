@@ -18,12 +18,12 @@ Android Runtime, bundled with the **bionic libc** it is built against, so a
 standalone `.dex` runs on any Linux desktop:
 
 ```sh
-./ART-0.1-x86_64.AppImage Hello.dex Hello
+./ART-0.1-anylinux-x86_64.AppImage Hello.dex Hello
 # Hello from bionic ART
 ```
 
 ```sh
-./ART-0.1-x86_64.AppImage -cp classes.jar com.example.Main arg1 arg2
+./ART-0.1-anylinux-x86_64.AppImage -cp classes.jar com.example.Main arg1 arg2
 ```
 
 This is the mirror image of a normal AppImage: instead of shipping glibc so that
@@ -40,17 +40,23 @@ Update information is embedded in the AppImage and a `.zsync` is published, so
 the AppImageUpdate family of tools and AppImage managers that check for updates
 can handle it. There is no built-in update prompt.
 
-### This repository follows the pkgforge format but does not use quick-sharun
+### Packaged like every other Anylinux AppImage
 
-The layout (`get-dependencies.sh`, `make-appimage.sh`, `dist/`, the release
-workflow) is the one from
-[TEMPLATE-AppImage](https://github.com/pkgforge-dev/TEMPLATE-AppImage), but
-[quick-sharun](https://github.com/pkgforge-dev/Anylinux-AppImages/blob/main/useful-tools/quick-sharun.sh)
-is not used and cannot be: it deploys a *glibc* library closure for one host
-binary, while this payload is a bionic-linked tree that has to stay exactly as
-AOSP built it. So the AppDir is assembled directly and packaged with `uruntime` +
-`mksquashfs`. Nothing here should be read as advice about quick-sharun
-packaging.
+Both halves are the pkgforge ones. The layout (`get-dependencies.sh`,
+`make-appimage.sh`, `dist/`, the release workflow) is from
+[TEMPLATE-AppImage](https://github.com/pkgforge-dev/TEMPLATE-AppImage), and the
+packaging is `quick-sharun --make-appimage`'s: pkgforge's
+[appimagetool](https://github.com/pkgforge-dev/appimagetool) 0.7.1, with the same
+pinned checksum, turns the AppDir into a DWARFS AppImage, embeds the update
+information, and writes the `.zsync` and the `appinfo` sidecar. The
+`SQUASHFS_METADATA_SIDECAR` is on, and `DEVEL_RELEASE=1` produces a `Nightly`
+build the same way.
+
+What *is* different is the deployment step: `quick-sharun` collects the **glibc**
+library closure of one host binary, and this payload is a bionic-linked tree that
+has to stay exactly as AOSP built it, so the AppDir is assembled from the
+emulator image instead. Nothing gets copied into it by hand — the apexes come
+straight out of the system partition and the closure is computed with `readelf`.
 
 ---
 
@@ -142,6 +148,7 @@ artifacts are the boot image (one `dex2oat` run) and the interposer.
 | `android/apex/com.android.tzdata` | the timezone database |
 | `android/system/lib64` | `liblog`, `libbase`, `libutils`, … (dlopened, not linked) |
 | `android/lib64/libbionicfix.so` | the interposer |
+| `.DirIcon`, `utilities-terminal.png` | empty placeholders (see Limits) |
 | `bin/mkdex.py` | builds a `.dex` with no JDK or `d8`, for testing |
 
 ## Build
@@ -152,13 +159,14 @@ artifacts are the boot image (one `dex2oat` run) and the interposer.
 ```
 
 `get-dependencies.sh` installs the tools that read an Android disk image
-(`e2fsprogs`, `squashfs-tools`, `zsync`, `unzip`, `python`, `binutils`, `gcc`)
-and compiles `tools/bionicfix.c`. `make-appimage.sh` downloads a ~700 MB
+(`e2fsprogs`, `unzip`, `python`, `binutils`, `gcc`) and compiles
+`tools/bionicfix.c`; appimagetool brings its own `mkdwarfs` and `uruntime`, so no
+squashfs or zsync tools are needed. `make-appimage.sh` downloads a ~700 MB
 emulator image and needs about 4 GB of disk: it carves the `system` logical
 partition out of the GPT disk image (`tools/lpcarve.py`), unpacks the apexes,
 runs `dex2oat` once, computes the `DT_NEEDED` closure of the whole payload and
-pulls in stragglers from the system partition, trims, writes the update
-information into uruntime's `.upd_info`, and appends a squashfs.
+pulls in stragglers from the system partition, trims, then hands the AppDir to
+appimagetool.
 
 CI does the same on every push and runs the boot check against a `.dex` **and** a
 `.jar` generated in the same job, in both working modes. A payload that does not
@@ -206,5 +214,7 @@ run to learn:
   `make-appimage.sh` has the `aarch64` slot ready and untested.
 - No GUI, no audio, no framework network stack: this is ART as a language
   runtime, used from a terminal.
-- No icon is bundled; the desktop entry names a stock theme icon
-  (`utilities-terminal`) rather than inventing one.
+- No icon of its own exists. The build takes quick-sharun's `ICON=DUMMY` path,
+  which writes an empty placeholder named after the desktop entry's `Icon=` key
+  (`utilities-terminal`) plus `.DirIcon`; nothing is drawn. If there is ever a
+  real icon, point `ICON=` at it in `make-appimage.sh`.

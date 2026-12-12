@@ -6,8 +6,12 @@
 # generated artifacts are the boot image (one dex2oat run) and the five
 # instruction interposer in tools/bionicfix.c.
 #
-# See README.md for why this needs no container: no namespace, no chroot, no
-# bwrap, no pivot_root.
+# Packaging is the same as `quick-sharun --make-appimage`: pkgforge's
+# appimagetool turns the AppDir into a DWARFS AppImage with embedded update
+# information, a .zsync and an appinfo sidecar.
+#
+# See README.md for why running it needs no container: no namespace, no chroot,
+# no bwrap, no pivot_root.
 set -eu
 
 ARCH=${ARCH:-$(uname -m)}
@@ -24,7 +28,8 @@ case $ARCH in
 esac
 
 SYSIMG_URL=${SYSIMG_URL:-https://dl.google.com/android/repository/sys-img/android/$SYSIMG}
-URUNTIME_URL=${URUNTIME_URL:-https://github.com/VHSgunzo/uruntime/releases/download/v0.8.5/uruntime-appimage-squashfs-$ARCH}
+# appimagetool brings its own pinned uruntime, so there is nothing to fetch for
+# the runtime here.
 REPO=${GITHUB_REPOSITORY:-Nemo-010/ART-AppImage}
 UPINFO="gh-releases-zsync|${REPO%/*}|${REPO#*/}|latest|*$ARCH.AppImage.zsync"
 
@@ -275,48 +280,103 @@ fi
 say "AppDir is $(du -sh "$APPDIR" | cut -f1)"
 
 # -------------------------------------------------------------- packaging ---
-say "packaging with uruntime"
-fetch "$URUNTIME_URL" "$DL/uruntime"
-chmod +x "$DL/uruntime"
+# Packaged exactly the way `quick-sharun --make-appimage` does it: the AppDir is
+# prepared to appimagetool's rules, then pkgforge's appimagetool builds the
+# DWARFS image, embeds the update information, and writes the .zsync and the
+# appinfo sidecar. Nothing here appends a squashfs by hand.
+say "preparing the AppDir for appimagetool"
+
+DESKTOP_ENTRY=$(echo "$APPDIR"/*.desktop)
+if [ ! -f "$DESKTOP_ENTRY" ]; then
+	echo "no top level .desktop file in $APPDIR" >&2
+	exit 1
+fi
+# appimagetool wants exactly one, and DBusActivatable leads to broken apps since
+# no AppImage manager installs dbus services
+sed -i -e '/DBusActivatable=/d' "$DESKTOP_ENTRY"
+chmod +x "$APPDIR/AppRun"
+
+# No icon of this project's own exists, so this is quick-sharun's ICON=DUMMY path:
+# an empty placeholder named after the desktop entry's Icon= key, plus .DirIcon.
+# Nothing is drawn or invented here.
+icon_name=$(awk -F'=' '/^Icon=/{print $2; exit}' "$DESKTOP_ENTRY")
+icon_name=${icon_name##*/}
+if [ -z "$icon_name" ]; then
+	echo "the desktop entry has no Icon= key" >&2
+	exit 1
+fi
+: >"$APPDIR/$icon_name.png"
+: >"$APPDIR/.DirIcon"
+
+# deduplicate the .env file, as quick-sharun does; harmless when there is none
+if [ -f "$APPDIR/.env" ]; then
+	LC_ALL=C awk '!seen[$0]++' "$APPDIR/.env" >"$APPDIR/.env.tmp"
+	mv "$APPDIR/.env.tmp" "$APPDIR/.env"
+fi
+
+UPINFO=${UPINFO:-gh-releases-zsync|${REPO%/*}|${REPO#*/}|latest|*$ARCH.AppImage.zsync}
+export UPINFO
+say "update information: $UPINFO"
+
+if [ "$DEVEL_RELEASE" = 1 ]; then
+	if ! grep -q '^Name=.*Nightly' "$DESKTOP_ENTRY"; then
+		sed -i -e 's/^\(Name=.*\)$/\1 Nightly/' "$DESKTOP_ENTRY"
+	fi
+	UPINFO=$(echo "$UPINFO" | sed 's/|latest|/|nightly|/')
+	export UPINFO
+fi
 
 mkdir -p "$OUTPATH"
-NAME=ART-$VERSION-$ARCH.AppImage
-mksquashfs "$APPDIR" "$WORK/art.squashfs" -comp zstd -b 128K -noappend -no-progress \
-	-root-owned -quiet >/dev/null
-rm -f "$OUTPATH/$NAME"
-cat "$DL/uruntime" "$WORK/art.squashfs" >"$OUTPATH/$NAME"
 
-# The update information lives in the .upd_info section of the runtime, which is
-# a reserved, fixed-size blob: writing into it does not move anything, so the
-# AppImage stays byte-identical everywhere else.
-if command -v readelf >/dev/null 2>&1; then
-	read -r upd_off upd_size <<END
-$(readelf -SW "$DL/uruntime" | awk '$2 == ".upd_info" { print "0x" $5, "0x" $6 }')
-END
-	if [ -n "${upd_off:-}" ] && [ -n "${upd_size:-}" ]; then
-		dd if=/dev/zero of="$OUTPATH/$NAME" bs=1 seek=$((upd_off)) \
-			count=$((upd_size)) conv=notrunc status=none
-		printf '%s' "$UPINFO" | dd of="$OUTPATH/$NAME" bs=1 seek=$((upd_off)) \
-			conv=notrunc status=none
-		say "update information: $UPINFO"
+# The same pinned appimagetool, from the same release, with the same checksum
+# quick-sharun uses. The -full build carries mkdwarfs, uruntime and the SquashFS
+# tools, so nothing else has to be fetched.
+APPIMAGETOOL=${APPIMAGETOOL:-$DL/appimagetool}
+APPIMAGETOOL_LINK=${APPIMAGETOOL_LINK:-https://github.com/pkgforge-dev/appimagetool/releases/download/0.7.1/appimagetool-full-$ARCH-linux}
+case $ARCH in
+	x86_64) APPIMAGETOOL_SHA=072f5650fd6bc480f33598cddb1ac96a4676f41bb3f38cdef88d381ab1916d10 ;;
+	aarch64) APPIMAGETOOL_SHA=ebc46668f307d671e264e44f52812eaa7a2d44960166563933e0f2ff50ee03c6 ;;
+	riscv64) APPIMAGETOOL_SHA=31864d12cf189fd33ea62040f9313b06ea27f12f81aef1819dab92dd65473630 ;;
+	ppc64) APPIMAGETOOL_SHA=ef277696276f8465420d49377ff33804cfbdcd53848a5bd1e93cfd62bc65997d ;;
+	ppc64le) APPIMAGETOOL_SHA=a1f2739c8f14b9863f08bf85072222bf306c40fcb95ca1cc9a23c3676ccf1892 ;;
+	loongarch64) APPIMAGETOOL_SHA=0c470f4c726bb0fa4524c41fbc889808c937482a80fa98624f5a49b1bc4132df ;;
+	*) APPIMAGETOOL_SHA= ;;
+esac
+
+if [ ! -x "$APPIMAGETOOL" ]; then
+	say "downloading appimagetool from $APPIMAGETOOL_LINK"
+	fetch "$APPIMAGETOOL_LINK" "$APPIMAGETOOL"
+	chmod +x "$APPIMAGETOOL"
+	if [ -n "$APPIMAGETOOL_SHA" ]; then
+		echo "$APPIMAGETOOL_SHA  $APPIMAGETOOL" | sha256sum -c -
 	fi
 fi
-chmod +x "$OUTPATH/$NAME"
 
-if command -v zsyncmake >/dev/null 2>&1; then
-	say "making the zsync file"
-	(cd "$OUTPATH" && zsyncmake -q -u "$NAME" -o "$NAME.zsync" "$NAME")
+say "packaging with appimagetool"
+export ARCH APPIMAGE_ARCH=$ARCH VERSION OUTPATH
+# a fixed-size SquashFS metadata sidecar, so SquashFS-only thumbnailers and
+# desktop integration tools work with a DWARFS AppImage
+export SQUASHFS_METADATA_SIDECAR=1
+export DEVEL_RELEASE
+
+if ! "$APPIMAGETOOL" "$APPDIR" --output "$OUTPATH"; then
+	echo "appimagetool failed" >&2
+	exit 1
 fi
 
-# The AppDir is checked before it is packaged and the AppImage after; a payload
-# that cannot run a .dex is not a build.
+set -- "$OUTPATH"/*.AppImage
+if [ ! -f "$1" ]; then
+	echo "no AppImage was produced" >&2
+	exit 1
+fi
+chmod +x "$1"
+
+# A payload that cannot run a .dex is not a build. The AppDir is checked before
+# packaging and the finished AppImage after, because the two differ in what they
+# see: the runtime's env, the mount point, and the read-only filesystem.
 say "boot check"
-ART_MODES=${ART_MODES:-imageless int} ./test.sh "$OUTPATH/$NAME"
+ART_MODES=${ART_MODES:-imageless int} ./test.sh "$1"
 
-cat >"$OUTPATH/appinfo" <<EOF
-X-AppImage-Name=ART
-X-AppImage-Version=$VERSION
-EOF
-
-say "All done! AppImage at: $OUTPATH/$NAME ($(du -h "$OUTPATH/$NAME" | cut -f1))"
+say "All done! AppImage at: $1 ($(du -h "$1" | cut -f1))"
+say "version $(awk -F= '/X-AppImage-Version/{print $2}' "$OUTPATH/appinfo")"
 exit 0
