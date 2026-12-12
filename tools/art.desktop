@@ -8,3 +8,6 @@ Terminal=true
 Categories=Development;Java;
 Keywords=android;art;dex;dalvik;
 MimeType=application/x-dex;
+# No icon is shipped: this project has none of its own and one is not going to be
+# invented here. Naming a stock theme icon keeps menu entries from being blank.
+Icon=utilities-terminal

@@ -1,33 +1,44 @@
 #!/bin/sh
-# Build an AppImage of Android Runtime that runs standalone .dex files on
-# bionic libc -- no Android device, no framework, no host libc involved.
+# Build the ART AppImage: Android Runtime on bionic libc, for .dex files.
 #
-# Nothing is compiled from AOSP: the ART and bionic binaries come from a
-# prebuilt emulator system image, which contains the same code that ships on
-# devices. Only the boot image is generated, and that is one dex2oat run.
+# Nothing is compiled from AOSP. ART and bionic are taken from a prebuilt
+# emulator system image -- the same binaries that ship on devices -- and the only
+# generated artifacts are the boot image (one dex2oat run) and the five
+# instruction interposer in tools/bionicfix.c.
 #
-#   ./build.sh                     # full build into build/
-#   WORK=/somewhere ./build.sh
+# See README.md for why this needs no container: no namespace, no chroot, no
+# bwrap, no pivot_root.
 set -eu
 
-ARCH=${ARCH:-x86_64}
-VERSION=${VERSION:-dev}
-SYSIMG_URL=${SYSIMG_URL:-https://dl.google.com/android/repository/sys-img/android/x86_64-34_r04.zip}
-URUNTIME_URL=${URUNTIME_URL:-https://github.com/VHSgunzo/uruntime/releases/download/v0.8.5/uruntime-appimage-squashfs-x86_64}
-WORK=${WORK:-build}
-# the bionic linker only accepts absolute paths when run as a loader
-case $WORK in /*) ;; *) WORK=$(pwd)/$WORK ;; esac
+ARCH=${ARCH:-$(uname -m)}
+VERSION=${VERSION:-$(cat .version 2>/dev/null || echo 0.1)}
+OUTPATH=${OUTPATH:-./dist}
+DEVEL_RELEASE=${DEVEL_RELEASE:-0}
+WORK=$(pwd)/build
 
-# Libraries ART dlopens instead of linking, so the dynamic linker never reports
-# them as DT_NEEDED. Anything missing here shows up as a "library ... not found"
-# line from linker64, which is cheap to fix.
+case $ARCH in
+	x86_64) SYSIMG=x86_64-34_r04.zip ;;
+	# untested: needs the matching arm64 emulator image
+	aarch64) SYSIMG=arm64-v8a-34_r02.zip ;;
+	*) echo "unsupported ARCH: $ARCH" >&2; exit 1 ;;
+esac
+
+SYSIMG_URL=${SYSIMG_URL:-https://dl.google.com/android/repository/sys-img/android/$SYSIMG}
+URUNTIME_URL=${URUNTIME_URL:-https://github.com/VHSgunzo/uruntime/releases/download/v0.8.5/uruntime-appimage-squashfs-$ARCH}
+REPO=${GITHUB_REPOSITORY:-Nemo-010/ART-AppImage}
+UPINFO="gh-releases-zsync|${REPO%/*}|${REPO#*/}|latest|*$ARCH.AppImage.zsync"
+
+export ARCH VERSION
+
+# Android libraries ART dlopens instead of linking, so the dynamic linker never
+# reports them as DT_NEEDED.
 SYS_LIBS="liblog.so libcutils.so libprocessgroup.so libselinux.so libcgrouprc.so
 libpcre2.so libpackagelistparser.so libtombstoned_client.so libstatssocket.so
 libbase.so libutils.so libhardware.so libz.so libziparchive.so
 libartpalette-system.so libnativebridge.so libnativeloader.so libproperties.so"
 
-APEXES="com.android.runtime com.android.art com.android.conscrypt com.android.os.statsd\
- com.android.i18n com.android.tzdata"
+APEXES="com.android.runtime com.android.art com.android.conscrypt com.android.os.statsd
+com.android.i18n com.android.tzdata"
 
 DL=$WORK/dl
 SYS=$WORK/system
@@ -37,21 +48,21 @@ ANDROID=$APPDIR/android
 BOOT=$WORK/boot
 
 say() { printf '\n==> %s\n' "$*"; }
-fetch() { [ -s "$2" ] || curl -fL --retry 3 --retry-delay 2 --progress-bar -o "$2" "$1"; }
+fetch() { [ -s "$2" ] || curl -fL --retry 3 --retry-delay 2 -o "$2" "$1"; }
 
 mkdir -p "$DL" "$SYS" "$APX"
 
 # ------------------------------------------------------------------ source --
 say "fetching a prebuilt emulator system image"
 fetch "$SYSIMG_URL" "$DL/sysimg.zip"
-unzip -o -q "$DL/sysimg.zip" "x86_64/system.img" -d "$DL"
+unzip -o -q "$DL/sysimg.zip" "$ARCH/system.img" -d "$DL"
 
 say "carving the system logical partition out of the GPT disk image"
-if [ ! -s "$DL/x86_64/system.ext4" ]; then
-	python3 tools/lpcarve.py "$DL/x86_64/system.img" -l
-	python3 tools/lpcarve.py "$DL/x86_64/system.img" system "$DL/x86_64/system.ext4"
+if [ ! -s "$DL/$ARCH/system.ext4" ]; then
+	python tools/lpcarve.py "$DL/$ARCH/system.img" -l
+	python tools/lpcarve.py "$DL/$ARCH/system.img" system "$DL/$ARCH/system.ext4"
 fi
-IMG=$DL/x86_64/system.ext4
+IMG=$DL/$ARCH/system.ext4
 
 say "reading the parts of the system partition we need"
 # debugfs rdump sometimes recreates the last path component inside the target
@@ -117,42 +128,31 @@ done
 R=$APX/com.android.runtime
 A=$APX/com.android.art
 CS=$APX/com.android.conscrypt
+I18N=$APX/com.android.i18n
 
-export LD_LIBRARY_PATH=$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$APX/com.android.os.statsd/lib64:$APX/com.android.i18n/lib64
-# Every root ART and libcore read is an environment variable, so nothing has to
-# live at a compiled-in absolute path. Written out in full because a missing one
-# is a fatal error deep inside the runtime, and the messages do not say which.
+# Every root ART and libcore read is an environment variable, which is why
+# nothing has to live at a compiled-in absolute path. Written out in full
+# because a missing one is fatal deep inside the runtime and the message does
+# not say which.
+export LD_LIBRARY_PATH=$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$APX/com.android.os.statsd/lib64:$I18N/lib64
 export ANDROID_ROOT=$SYS
 export SYSTEM_EXT_ROOT=$SYS
 export ANDROID_DATA=$WORK/data
 export ANDROID_EXPAND=$WORK/data
 export ANDROID_ART_ROOT=$A
-export ANDROID_I18N_ROOT=$APX/com.android.i18n
-export ANDROID_CONSCRYPT_ROOT=$APX/com.android.conscrypt
+export ANDROID_I18N_ROOT=$I18N
+export ANDROID_CONSCRYPT_ROOT=$CS
 export ANDROID_TZDATA_ROOT=$APX/com.android.tzdata
 export ART_APEX_DATA=$WORK/data/misc/apexdata/com.android.art
-# device order: core-oj, core-libart, core-icu4j, conscrypt. The prefix rule
-# makes core-icu4j the "first mainline framework library", which only matters
-# for naming a boot image extension.
-export BOOTCLASSPATH=$A/javalib/core-oj.jar:$A/javalib/core-libart.jar:$APX/com.android.i18n/javalib/core-icu4j.jar:$CS/javalib/conscrypt.jar
+export BOOTCLASSPATH=$A/javalib/core-oj.jar:$A/javalib/core-libart.jar:$I18N/javalib/core-icu4j.jar:$CS/javalib/conscrypt.jar
 export DEX2OATBOOTCLASSPATH=$A/javalib/core-oj.jar:$A/javalib/core-libart.jar
-mkdir -p "$ANDROID_DATA"
-
-# ART logs exclusively to /dev/socket/logdw, so without a logd every failure is
-# silent. Keeping a stand-in around makes a broken build diagnosable.
-LOGD_PID=
-if [ "${ART_LOGD:-1}" = 1 ]; then
-	mkdir -p "$WORK/logsock"
-	python3 tools/fakelogd.py "$WORK/logsock/logdw" >>"$WORK/logd.txt" 2>&1 &
-	LOGD_PID=$!
-	trap '[ -n "$LOGD_PID" ] && kill $LOGD_PID 2>/dev/null || true' EXIT
-fi
+mkdir -p "$ART_APEX_DATA/dalvik-cache/$ARCH"
 
 # -------------------------------------------------------------- boot image --
 say "compiling the boot image with dex2oat"
-if [ ! -s "$BOOT/x86_64/boot.art" ]; then
+if [ ! -s "$BOOT/$ARCH/boot.art" ]; then
 	rm -rf "$BOOT"
-	mkdir -p "$BOOT/x86_64"
+	mkdir -p "$BOOT/$ARCH"
 	"$R/bin/linker64" "$A/bin/dex2oat64" \
 		--dex-file="$A/javalib/core-oj.jar" \
 		--dex-file="$A/javalib/core-libart.jar" \
@@ -162,9 +162,9 @@ if [ ! -s "$BOOT/x86_64/boot.art" ]; then
 		--instruction-set=$ARCH \
 		--runtime-arg -Xms64m --runtime-arg -Xmx512m \
 		--compiler-filter=verify
-	mv "$BOOT"/*.art "$BOOT"/*.oat "$BOOT"/*.vdex "$BOOT/x86_64/"
+	mv "$BOOT"/*.art "$BOOT"/*.oat "$BOOT"/*.vdex "$BOOT/$ARCH/"
 fi
-ls -l "$BOOT/x86_64"
+ls -l "$BOOT/$ARCH"
 
 # ------------------------------------------------------------------ AppDir --
 say "assembling the AppDir"
@@ -195,16 +195,16 @@ keep_only "$ANDROID/apex/com.android.art" bin lib64 etc javalib apex_manifest.pb
 keep_only "$ANDROID/apex/com.android.art/bin" dalvikvm64
 keep_only "$ANDROID/apex/com.android.art/etc" boot-image.prof classpaths sdkinfo.pb
 keep_only "$ANDROID/apex/com.android.art/javalib" core-oj.jar core-libart.jar
-keep_only "$ANDROID/apex/com.android.conscrypt/javalib" conscrypt.jar
 keep_only "$ANDROID/apex/com.android.conscrypt" javalib apex_manifest.pb
+keep_only "$ANDROID/apex/com.android.conscrypt/javalib" conscrypt.jar
 keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
 # libjavacore loads libicu_jni.so, which lives in the i18n apex, and ART treats a
-# failed LoadNativeLibrary as fatal
+# failed LoadNativeLibrary as fatal. It registers JNI methods on
+# com.android.icu.text.TimeZoneNamesNative, which is in core-icu4j.jar and is the
+# third entry of BOOTCLASSPATH on a device.
 keep_only "$ANDROID/apex/com.android.i18n" lib64 etc javalib apex_manifest.pb
-# libicu_jni.so registers JNI methods on com.android.icu.text.TimeZoneNamesNative,
-# which lives in core-icu4j.jar and is part of the boot class path on a device
-keep_only "$ANDROID/apex/com.android.i18n/javalib" core-icu4j.jar
 keep_only "$ANDROID/apex/com.android.i18n/lib64" libicu.so libicu_jni.so libicui18n.so libicuuc.so
+keep_only "$ANDROID/apex/com.android.i18n/javalib" core-icu4j.jar
 # libcore refuses to start without a timezone database
 keep_only "$ANDROID/apex/com.android.tzdata" etc apex_manifest.pb
 
@@ -214,7 +214,7 @@ keep_only "$ANDROID/apex/com.android.tzdata" etc apex_manifest.pb
 # actually loads: an empty file still runs the preload loop once with an empty
 # soname, because base::Split("", ":") yields a single empty string, and the
 # loop treats a null handle as fatal. libc.so is already mapped, so it is the
-# cheapest library to name -- nothing else in the device list exists here.
+# cheapest library to name.
 cat >"$ANDROID/system/etc/public.libraries.txt" <<'EOF'
 # Public libraries preloaded for ART. libbionicfix turns the namespace lookup
 # inside OpenSystemLibrary into a plain dlopen, so only libraries that exist in
@@ -230,10 +230,11 @@ for lib in $SYS_LIBS; do
 	fi
 done
 
+cp -a "$BOOT/$ARCH" "$ANDROID/system/framework/"
+
 # Walk the DT_NEEDED closure of every bundled ELF and pull in whatever is still
-# missing from the system partition. Guessing this list by hand means one CI run
-# per forgotten library, and exactly which library ART misses is only visible
-# through logd.
+# missing from the system partition. Guessing this list by hand costs one CI run
+# per forgotten library.
 say "resolving the library closure"
 pass=0
 while [ $pass -lt 5 ]; do
@@ -255,25 +256,20 @@ while [ $pass -lt 5 ]; do
 	[ $changed = 1 ] || break
 done
 
-cp -a "$BOOT/x86_64" "$ANDROID/system/framework/"
+say "deploying the bionic interposer"
+cp -a tools/libbionicfix.so "$ANDROID/lib64/libbionicfix.so"
 
-say "building the bionic interposition shim"
-# Freestanding on purpose: no libc, no sysroot, no NDK. The only outside symbol
-# is dlopen, which the bionic libdl.so provides at load time.
-cc -shared -fPIC -nostdlib -fno-builtin -O2 -o "$ANDROID/lib64/libbionicfix.so" tools/bionicfix.c
-readelf -sW "$ANDROID/lib64/libbionicfix.so" | grep -w OpenSystemLibrary
-
-cp tools/mkdex.py "$APPDIR/bin/"
-python3 tools/mkdex.py "$APPDIR/bin/Hello.dex" "Hello from bionic ART" >/dev/null
 cp tools/AppRun "$APPDIR/AppRun"
 cp tools/art.desktop "$APPDIR/art.desktop"
-chmod +x "$APPDIR/AppRun"
+cp tools/fakelogd.py tools/mkdex.py "$APPDIR/bin/"
+python3 "$APPDIR/bin/mkdex.py" "$APPDIR/bin/Hello.dex" "Hello from bionic ART" >/dev/null
+chmod +x "$APPDIR/AppRun" "$APPDIR/bin/mkdex.py" "$APPDIR/bin/fakelogd.py"
 
-if [ -n "$LOGD_PID" ]; then
-	sleep 1
-	kill "$LOGD_PID" 2>/dev/null || true
-	LOGD_PID=
-	trap - EXIT
+# nightly builds are distinguishable in menus, like quick-sharun does for the
+# rest of the Anylinux AppImages
+if [ "$DEVEL_RELEASE" = 1 ]; then
+	sed -i 's/^\(Name=.*\)$/\1 Nightly/' "$APPDIR/art.desktop"
+	UPINFO=$(echo "$UPINFO" | sed 's/|latest|/|nightly|/')
 fi
 
 say "AppDir is $(du -sh "$APPDIR" | cut -f1)"
@@ -282,9 +278,45 @@ say "AppDir is $(du -sh "$APPDIR" | cut -f1)"
 say "packaging with uruntime"
 fetch "$URUNTIME_URL" "$DL/uruntime"
 chmod +x "$DL/uruntime"
+
+mkdir -p "$OUTPATH"
+NAME=ART-$VERSION-$ARCH.AppImage
 mksquashfs "$APPDIR" "$WORK/art.squashfs" -comp zstd -b 128K -noappend -no-progress \
 	-root-owned -quiet >/dev/null
-OUT=$(pwd)/ART-$VERSION-$ARCH.AppImage
-cat "$DL/uruntime" "$WORK/art.squashfs" >"$OUT"
-chmod +x "$OUT"
-say "built $OUT ($(du -h "$OUT" | cut -f1))"
+rm -f "$OUTPATH/$NAME"
+cat "$DL/uruntime" "$WORK/art.squashfs" >"$OUTPATH/$NAME"
+
+# The update information lives in the .upd_info section of the runtime, which is
+# a reserved, fixed-size blob: writing into it does not move anything, so the
+# AppImage stays byte-identical everywhere else.
+if command -v readelf >/dev/null 2>&1; then
+	read -r upd_off upd_size <<END
+$(readelf -SW "$DL/uruntime" | awk '$2 == ".upd_info" { print "0x" $5, "0x" $6 }')
+END
+	if [ -n "${upd_off:-}" ] && [ -n "${upd_size:-}" ]; then
+		dd if=/dev/zero of="$OUTPATH/$NAME" bs=1 seek=$((upd_off)) \
+			count=$((upd_size)) conv=notrunc status=none
+		printf '%s' "$UPINFO" | dd of="$OUTPATH/$NAME" bs=1 seek=$((upd_off)) \
+			conv=notrunc status=none
+		say "update information: $UPINFO"
+	fi
+fi
+chmod +x "$OUTPATH/$NAME"
+
+if command -v zsyncmake >/dev/null 2>&1; then
+	say "making the zsync file"
+	(cd "$OUTPATH" && zsyncmake -q -u "$NAME" -o "$NAME.zsync" "$NAME")
+fi
+
+# The AppDir is checked before it is packaged and the AppImage after; a payload
+# that cannot run a .dex is not a build.
+say "boot check"
+ART_MODES=${ART_MODES:-imageless int} ./test.sh "$OUTPATH/$NAME"
+
+cat >"$OUTPATH/appinfo" <<EOF
+X-AppImage-Name=ART
+X-AppImage-Version=$VERSION
+EOF
+
+say "All done! AppImage at: $OUTPATH/$NAME ($(du -h "$OUTPATH/$NAME" | cut -f1))"
+exit 0

@@ -37,3 +37,31 @@ void *OpenSystemLibrary(const char *path, int flags) {
 	/* RTLD_NOW, RTLD_LAZY, RTLD_NODELETE all pass straight through */
 	return dlopen(path, flags);
 }
+
+/*
+ * A second interposition, for the same reason: device ART sends every log line
+ * to /dev/socket/logdw, which does not exist on a desktop and which an ordinary
+ * user cannot create. Mirroring WARN and above to stderr means a user's bug
+ * report has ART's own explanation in it instead of a bare SIGABRT.
+ *
+ * __android_log_write is non-variadic (LOG(ERROR) << ... in libbase ends up
+ * here), so this needs no formatter and therefore no libc.
+ */
+extern long write(int fd, const void *buf, unsigned long count);
+
+static unsigned long bf_strlen(const char *s) {
+	unsigned long n = 0;
+	while (s[n]) n++;
+	return n;
+}
+
+__attribute__((visibility("default"), used))
+int __android_log_write(int prio, const char *tag, const char *text) {
+	/* ANDROID_LOG_WARN is 5; ignore VERBOSE/DEBUG/INFO to keep output usable */
+	if (prio < 5 || tag == 0 || text == 0) return 0;
+	write(2, tag, bf_strlen(tag));
+	write(2, ": ", 2);
+	write(2, text, bf_strlen(text));
+	write(2, "\n", 1);
+	return 1;
+}

@@ -86,4 +86,30 @@ case ${ART_MODE:-imageless} in
 	*) echo "unknown ART_MODE: $ART_MODE" >&2; exit 2 ;;
 esac
 
+# APPIMAGE_DEBUG=1 writes everything a bug report needs to one log file and
+# prints where it went: the environment, the linker's view of the payload, and
+# ART's own output. Device ART normally logs only to /dev/socket/logdw, which a
+# normal user cannot create, so tools/bionicfix.c also mirrors WARN and above to
+# stderr.
+if [ "${APPIMAGE_DEBUG:-}" = 1 ]; then
+	LOG=${TMPDIR:-/tmp}/art-appimage-$$.log
+	{
+		echo "== art-appimage debug log"
+		echo "date: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+		echo "uname: $(uname -a)"
+		echo "ART_MODE: ${ART_MODE:-imageless} ISA: $ISA"
+		echo
+		echo "== environment"
+		env | grep -E '^(ANDROID|SYSTEM_EXT|ART_|BOOTCLASSPATH|DEX2OAT|LD_)' | sort
+		echo
+		echo "== linker view of the payload"
+		"$R/bin/linker64" --list "$A/bin/dalvikvm64" 2>&1
+		echo
+		echo "== ART"
+		"$R/bin/linker64" "$A/bin/dalvikvm64" "$@" 2>&1
+	} >"$LOG" 2>&1
+	echo "debug log written to $LOG" >&2
+	exit 0
+fi
+
 exec "$R/bin/linker64" "$A/bin/dalvikvm64" "$@"
