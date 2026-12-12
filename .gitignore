@@ -1,6 +1,6 @@
 build/
 dist/
+AppDir/
 ART-*.AppImage
 *.squashfs
-tools/libbionicfix.so
 __pycache__/

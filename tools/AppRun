@@ -1,32 +1,20 @@
 #!/bin/sh
-# AppRun: hand a .dex to ART, running entirely on the bundled bionic libc.
+# AppRun: hand a .dex to Android Runtime, running entirely on the bundled bionic.
 #
-#   ART.AppImage Hello.dex Hello            # class Hello from Hello.dex
-#   ART.AppImage -cp foo.jar Hello          # plain dalvikvm arguments
-#   ART_LIST=1 ART.AppImage                 # print the linker's view instead
+# The environment is not defined here: bionic-sharun wrote $APPDIR/.bionic-env
+# when it deployed the payload, so this only decides which program to start and
+# how. Any project using bionic-sharun can do the same.
+#
+#   ART.AppImage FILE.dex CLASS [ARGS...]
+#   ART.AppImage -cp FILE.jar CLASS [ARGS...]
 set -eu
 
 HERE=${APPDIR:-$(cd "$(dirname "$0")" && pwd)}
-ANDROID=$HERE/android
+. "$HERE/.bionic-env"
+
 R=$ANDROID/apex/com.android.runtime
 A=$ANDROID/apex/com.android.art
-CS=$ANDROID/apex/com.android.conscrypt
-SYS=$ANDROID/system
-ST=$ANDROID/apex/com.android.os.statsd
-I18N=$ANDROID/apex/com.android.i18n
-TZ=$ANDROID/apex/com.android.tzdata
 
-case $(uname -m) in
-	x86_64|amd64) ISA=x86_64 ;;
-	aarch64|arm64) ISA=arm64 ;;
-	*) ISA=$(uname -m) ;;
-esac
-
-# The AppImage is mounted read-only but ART wants a writable dalvik-cache, so
-# everything it writes goes into a portable directory instead.
-# The AppImage sets X-AppImage-Version in the desktop entry, which is inside the
-# read-only mount; read it when it is there, otherwise say nothing rather than
-# inventing a number.
 # uruntime exports APPIMAGE, so $0 inside the mount is not what the user typed
 SELF=${APPIMAGE:+$(basename "$APPIMAGE")}
 SELF=${SELF:-ART.AppImage}
@@ -41,44 +29,12 @@ if [ -f "$HERE/art.desktop" ]; then
 	esac
 fi
 
-CACHE=${ART_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/art-appimage}
-DATA=$CACHE/data
-mkdir -p "$DATA/misc/apexdata/com.android.art/dalvik-cache/$ISA" 2>/dev/null || true
-
-# Everything below is exported before anything is executed. The linker only sees
-# paths that exist at the moment it runs, so setting these late looks exactly
-# like a missing library.
-export LD_LIBRARY_PATH="$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$ST/lib64:$I18N/lib64:$ANDROID/lib64"
-# Device ART preloads public libraries through a linker namespace that only
-# exists on a device; the shim answers that call with a plain dlopen instead.
-# See tools/bionicfix.c -- it is the only reason this needs no namespace.
-export LD_PRELOAD="$ANDROID/lib64/libbionicfix.so"
-# All of these are read from the environment, which is why nothing has to live at
-# a compiled-in absolute path and no namespace is needed. A missing one is fatal
-# inside the runtime and the message does not say which, so they are all set.
-export ANDROID_ROOT="$SYS"
-export SYSTEM_EXT_ROOT="$SYS"
-export ANDROID_DATA="$DATA"
-export ANDROID_EXPAND="$DATA"
-export ANDROID_ART_ROOT="$A"
-export ANDROID_I18N_ROOT="$I18N"
-export ANDROID_CONSCRYPT_ROOT="$CS"
-export ANDROID_TZDATA_ROOT="$TZ"
-export ART_APEX_DATA="$DATA/misc/apexdata/com.android.art"
-# DEX2OATBOOTCLASSPATH has to stay a strict prefix of BOOTCLASSPATH: ART derives
-# the first mainline framework jar from the difference and aborts if there is
-# none. Device order is core-oj, core-libart, core-icu4j, conscrypt.
-export DEX2OATBOOTCLASSPATH="$A/javalib/core-oj.jar:$A/javalib/core-libart.jar"
-export BOOTCLASSPATH="$DEX2OATBOOTCLASSPATH:$I18N/javalib/core-icu4j.jar:$CS/javalib/conscrypt.jar"
-
 # ART_LIST=1 prints the dependency closure instead of running anything, which is
-# the quickest way to see whether the payload is complete. It has to come after
-# LD_LIBRARY_PATH is exported, or it reports the payload as missing itself.
+# the quickest way to see whether the payload is complete.
 if [ "${ART_LIST:-}" = 1 ]; then
-	exec "$R/bin/linker64" --list "$A/bin/dalvikvm64"
+	exec "$ANDROID/bin/linker64" --list "$A/bin/dalvikvm64"
 fi
 
-# ./ART.AppImage file.dex Class  ->  ./ART.AppImage -cp file.dex Class
 case ${1:-} in
 	-h|--help)
 		cat <<HELP
@@ -93,11 +49,11 @@ Anything else after the first argument is passed to ART unchanged, so the usual
 dalvikvm options (-Xint, -Xmx, -Xbootclasspath:, -Dprop=value, -verbose:...) work.
 
 Environment:
-  ART_MODE=imageless|int|image    how ART loads its boot class path
-                                  (default imageless; image is unsupported)
+  ART_MODE=imageless|int          how ART loads its boot class path
+                                  (default imageless)
   ART_LIST=1                      print the linker's view of the payload
-  ART_CACHE_DIR=DIR               where the writable dalvik-cache lives
-                                  (default \$XDG_CACHE_HOME/art-appimage)
+  BIONIC_DATA=DIR                 writable dalvik-cache and data directory
+                                  (default \\$XDG_CACHE_HOME/bionic-data)
   APPIMAGE_DEBUG=1                write a debug log for a bug report
 HELP
 		exit 0
@@ -120,42 +76,45 @@ HELP
 		;;
 esac
 
-# ART wants to dlopen the boot image's OAT through the linker's "system"
-# namespace, which only exists when the linker has an ld.config.txt -- and that
-# file lives at a compiled-in path on a real device. Running without a boot image
-# sidesteps it, at the cost of verifying the boot class path from the jars on
-# every start.
+# Starting without a boot image sidesteps a dlopen of the boot image OAT through
+# the linker's "system" namespace, which only exists with an ld.config.txt at a
+# path compiled into the linker. The cost is verifying the boot class path from
+# the jars on every start, which is a second or two.
 case ${ART_MODE:-imageless} in
-	image) set -- -Ximage:"$SYS/framework/boot.art" "$@" ;;
 	imageless) set -- -Xforcejitzygote "$@" ;;
 	int) set -- -Xforcejitzygote -Xint "$@" ;;
+	image)
+		# this build ships no boot image, and the mode cannot work off a device
+		echo "ART_MODE=image is not supported: it dlopens the boot image OAT" >&2
+		echo "through a linker namespace that only exists on a device." >&2
+		echo "Use ART_MODE=imageless (default) or ART_MODE=int." >&2
+		exit 2
+		;;
 	*) echo "unknown ART_MODE: $ART_MODE" >&2; exit 2 ;;
 esac
 
 # APPIMAGE_DEBUG=1 writes everything a bug report needs to one log file and
 # prints where it went: the environment, the linker's view of the payload, and
-# ART's own output. Device ART normally logs only to /dev/socket/logdw, which a
-# normal user cannot create, so tools/bionicfix.c also mirrors WARN and above to
-# stderr.
+# ART's own output.
 if [ "${APPIMAGE_DEBUG:-}" = 1 ]; then
 	LOG=${TMPDIR:-/tmp}/art-appimage-$$.log
 	{
 		echo "== art-appimage debug log"
 		echo "date: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 		echo "uname: $(uname -a)"
-		echo "ART_MODE: ${ART_MODE:-imageless} ISA: $ISA"
+		echo "ART_MODE: ${ART_MODE:-imageless}"
 		echo
 		echo "== environment"
-		env | grep -E '^(ANDROID|SYSTEM_EXT|ART_|BOOTCLASSPATH|DEX2OAT|LD_)' | sort
+		env | grep -E '^(ANDROID|SYSTEM_EXT|ART_|BIONIC_|BOOTCLASSPATH|DEX2OAT|LD_)' | sort
 		echo
 		echo "== linker view of the payload"
-		"$R/bin/linker64" --list "$A/bin/dalvikvm64" 2>&1
+		"$ANDROID/bin/linker64" --list "$A/bin/dalvikvm64" 2>&1
 		echo
 		echo "== ART"
-		"$R/bin/linker64" "$A/bin/dalvikvm64" "$@" 2>&1
+		"$ANDROID/bin/linker64" "$A/bin/dalvikvm64" "$@" 2>&1
 	} >"$LOG" 2>&1
 	echo "debug log written to $LOG" >&2
 	exit 0
 fi
 
-exec "$R/bin/linker64" "$A/bin/dalvikvm64" "$@"
+exec "$ANDROID/bin/linker64" "$A/bin/dalvikvm64" "$@"

@@ -1,11 +1,5 @@
 #!/bin/sh
-# Build dependencies for the ART AppImage.
-#
-# The deployment is not quick-sharun's -- the payload is a bionic-linked tree
-# taken from a prebuilt Android system image, not a glibc closure for one host
-# binary -- but the packaging is: the same pkgforge appimagetool, downloaded by
-# make-appimage.sh. What is installed here is the small set of tools that read an
-# Android disk image.
+
 set -eu
 
 ARCH=$(uname -m)
@@ -13,27 +7,30 @@ ARCH=$(uname -m)
 echo "Installing package dependencies..."
 echo "---------------------------------------------------------------"
 # e2fsprogs - debugfs, for the ext4 images inside the system partition
-# unzip     - apexes are zip files
-# python    - lpcarve.py and mkdex.py
-# binutils  - readelf for the library closure
-# gcc       - builds tools/bionicfix.c with -nostdlib
+# unzip     - the emulator image and the apexes are zip files
+# python    - bionic-sharun's image carver, and mkdex.py for the boot check
+# binutils  - readelf, for the library closure
+# gcc       - bionic-sharun builds its interposer with -nostdlib
 # curl      - the emulator image and appimagetool
 #
 # No squashfs, zstd or zsync tools: pkgforge's appimagetool is a single binary
-# that brings mkdwarfs, uruntime and the SquashFS bits, and writes the .zsync
-# itself.
+# that brings mkdwarfs, uruntime and the SquashFS bits, and writes the .zsync.
 pacman -Syu --noconfirm --needed \
-	e2fsprogs unzip python binutils gcc curl
+	e2fsprogs \
+	unzip     \
+	python    \
+	binutils  \
+	gcc       \
+	curl
 
+echo "Installing debloated packages..."
 echo "---------------------------------------------------------------"
-echo "Building the bionic interposer..."
-echo "---------------------------------------------------------------"
-# Freestanding on purpose: no libc, no sysroot, no NDK, so it loads into a
-# bionic process and into nothing else.
-cc -shared -fPIC -nostdlib -fno-builtin -O2 \
-	-o tools/libbionicfix.so tools/bionicfix.c
-readelf -sW tools/libbionicfix.so | grep -w OpenSystemLibrary
+get-debloated-pkgs --add-common --prefer-nano
 
+echo "Preparing bionic-sharun..."
 echo "---------------------------------------------------------------"
-echo "Done."
-echo "---------------------------------------------------------------"
+# bionic-sharun fetches the Android sources into a shared cache on first use, so
+# this is where a CI cache directory is worth pointing at
+BIONIC_CACHE=${BIONIC_CACHE:-$PWD/build/bionic-cache}
+export BIONIC_CACHE
+./bionic-sharun.sh --sources
