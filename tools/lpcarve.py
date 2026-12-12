@@ -54,24 +54,38 @@ def gpt_partitions(f):
 
 
 def lp_partitions(f, super_off):
-    """Yield (name, absolute_byte_offset, size_in_bytes) for liblp partitions."""
-    geometry = read_at(f, super_off + 4096, 52)
-    if le32(geometry, 0) != LP_METADATA_GEOMETRY_MAGIC:
-        raise SystemExit("no liblp geometry header in the super partition")
+    """Yield (name, absolute_byte_offset, size_in_bytes) for liblp partitions.
+
+    The exact distance from the start of `super` to the metadata header has
+    changed between releases (reserved bytes, geometry region, then the A/B
+    slots), so the header is found by scanning rather than by assuming it.
+    """
+    geometry_off = None
+    for off in range(4096, 4096 + 65536, 4):
+        if le32(read_at(f, super_off + off, 4), 0) == LP_METADATA_GEOMETRY_MAGIC:
+            geometry_off = off
+            break
+    if geometry_off is None:
+        raise SystemExit("no liblp geometry header inside the super partition")
+
+    geometry = read_at(f, super_off + geometry_off, 52)
+    slot_size = le32(geometry, 40)  # metadata_max_size
+    slots = le32(geometry, 44)
 
     header_off = None
-    for slot in range(2):  # A/B metadata slots
-        # LpMetadataGeometry: metadata_max_size is at 40, slot_count at 44
-        off = super_off + 4096 + 52 + slot * le32(geometry, 40)
-        header = read_at(f, off, 128)
-        if le32(header, 0) == LP_METADATA_HEADER_MAGIC:
+    off = geometry_off + 52
+    while off < 4096 + 65536:
+        if le32(read_at(f, super_off + off, 4), 0) == LP_METADATA_HEADER_MAGIC:
             header_off = off
             break
+        off += 4
     if header_off is None:
-        raise SystemExit("no liblp metadata header found")
+        raise SystemExit(
+            f"no liblp metadata header found (geometry at {geometry_off}, "
+            f"{slots} slots of {slot_size} bytes)")
 
-    header = read_at(f, header_off, 128)
-    tables = header_off + le32(header, 8)
+    header = read_at(f, super_off + header_off, 128)
+    tables = super_off + header_off + le32(header, 8)
     part_off, part_num, part_size = le32(header, 80), le32(header, 84), le32(header, 88)
     ext_off, ext_num, ext_size = le32(header, 92), le32(header, 96), le32(header, 100)
 
