@@ -119,11 +119,19 @@ def build(message):
     msg = b.string(message)
 
     # v1 = "<message>" ; v0 = System.out ; v0.println(v1) ; return
+    #
+    # invoke-virtual is format 35c: three code units,
+    #   unit0 = opcode | G << 8 | argument_count << 12
+    #   unit1 = C | D << 4 | E << 8 | F << 12      (registers C..G, in order)
+    #   unit2 = method index
+    # For an instance call C is the receiver and the arguments follow, so
+    # println(v1) is C=v0 (the PrintStream), D=v1 (the String).
+    arg_regs = (0 << 0) | (1 << 4)   # C=v0, D=v1
     insns = [
-        0x1A | (1 << 8), msg,                                   # const-string v1, msg
-        0x62 | (0 << 8), out_f,                                 # sget-object v0, System.out
-        0x6E | (2 << 12), println_m, (1 << 12) | (0 << 8),      # invoke-virtual {v1, v0}
-        0x0E,                                                   # return-void
+        0x1A | (1 << 8), msg,                     # const-string v1, "<message>"
+        0x62 | (0 << 8), out_f,                   # sget-object v0, System.out
+        0x6E | (2 << 12), println_m, arg_regs,    # invoke-virtual {v0, v1}
+        0x0E,                                     # return-void
     ]
     b.classes.append({
         "type": hello,

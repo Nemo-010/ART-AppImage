@@ -17,22 +17,34 @@ trap 'rm -rf "$TMP"' EXIT
 MSG="Hello from bionic ART $$"
 python3 tools/mkdex.py "$TMP/Hello.dex" "$MSG" >/dev/null
 
+# A zip with classes.dex at the root is what ART sees on a device, and it takes
+# a different code path from a bare .dex, so try both.
+python3 - "$TMP/Hello.dex" "$TMP/Hello.jar" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
+    z.write(sys.argv[1], "classes.dex")
+PY
+
 echo "==> dependency closure"
 ART_LIST=1 "$APPIMAGE" 2>&1 || true
 
-# Try every way of starting ART and report all of them: which ones work is not
-# obvious from the outside, and one round trip beats three.
+# Try every combination and report all of them: which one works is not obvious
+# from the outside, and one round trip beats a dozen.
 ok=
 for mode in ${ART_MODES:-imageless int image}; do
-	echo "==> ART_MODE=$mode"
-	if OUT=$(ART_MODE=$mode "$APPIMAGE" "$TMP/Hello.dex" Hello 2>&1); then
-		case $OUT in
-			*"$MSG"*) echo "    PASS"; ok=$mode; continue ;;
-		esac
-	fi
-	echo "    FAILED"
-	echo "$OUT" | sed 's/^/    | /'
+	for target in "$TMP/Hello.dex" "-cp $TMP/Hello.jar"; do
+		label=$mode/$(echo "$target" | sed 's|.*Hello\\.|.|')
+		echo "==> ART_MODE=$mode  arg: $target"
+		# shellcheck disable=SC2086
+		if OUT=$(ART_MODE=$mode "$APPIMAGE" $target Hello 2>&1); then
+			case $OUT in
+				*"$MSG"*) echo "    PASS"; ok="$ok $label"; continue ;;
+			esac
+		fi
+		echo "    FAILED"
+		echo "$OUT" | grep -v '^WARNING: linker' | sed 's/^/    | /'
+	done
 done
 
 [ -n "$ok" ] || { echo "==> FAILED: no way of starting ART worked" >&2; exit 1; }
-echo "==> PASS with ART_MODE=$ok"
+echo "==> PASS:$ok"
