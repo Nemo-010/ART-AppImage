@@ -13,6 +13,7 @@ A=$ANDROID/apex/com.android.art
 CS=$ANDROID/apex/com.android.conscrypt
 SYS=$ANDROID/system
 ST=$ANDROID/apex/com.android.os.statsd
+I18N=$ANDROID/apex/com.android.i18n
 
 case $(uname -m) in
 	x86_64|amd64) ISA=x86_64 ;;
@@ -48,7 +49,7 @@ case ${1:-} in
 		;;
 esac
 
-export LD_LIBRARY_PATH="$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$ST/lib64:$ANDROID/lib64"
+export LD_LIBRARY_PATH="$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$ST/lib64:$I18N/lib64:$ANDROID/lib64"
 # Device ART preloads public libraries through a linker namespace that only
 # exists on a device; the shim answers that call with a plain dlopen instead.
 # See tools/bionicfix.c -- it is the only reason this needs no namespace.

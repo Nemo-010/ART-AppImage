@@ -26,7 +26,8 @@ libpcre2.so libpackagelistparser.so libtombstoned_client.so libstatssocket.so
 libbase.so libutils.so libhardware.so libz.so libziparchive.so
 libartpalette-system.so libnativebridge.so libnativeloader.so libproperties.so"
 
-APEXES="com.android.runtime com.android.art com.android.conscrypt com.android.os.statsd"
+APEXES="com.android.runtime com.android.art com.android.conscrypt com.android.os.statsd\
+ com.android.i18n"
 
 DL=$WORK/dl
 SYS=$WORK/system
@@ -117,7 +118,7 @@ R=$APX/com.android.runtime
 A=$APX/com.android.art
 CS=$APX/com.android.conscrypt
 
-export LD_LIBRARY_PATH=$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$APX/com.android.os.statsd/lib64
+export LD_LIBRARY_PATH=$A/lib64:$R/lib64:$R/lib64/bionic:$SYS/lib64:$APX/com.android.os.statsd/lib64:$APX/com.android.i18n/lib64
 export ANDROID_ROOT=$SYS
 export ANDROID_DATA=$WORK/data
 export ANDROID_ART_ROOT=$A
@@ -185,6 +186,10 @@ keep_only "$ANDROID/apex/com.android.art/javalib" core-oj.jar core-libart.jar
 keep_only "$ANDROID/apex/com.android.conscrypt/javalib" conscrypt.jar
 keep_only "$ANDROID/apex/com.android.conscrypt" javalib apex_manifest.pb
 keep_only "$ANDROID/apex/com.android.os.statsd" lib64 apex_manifest.pb
+# libjavacore loads libicu_jni.so, which lives in the i18n apex, and ART treats a
+# failed LoadNativeLibrary as fatal
+keep_only "$ANDROID/apex/com.android.i18n" lib64 etc apex_manifest.pb
+keep_only "$ANDROID/apex/com.android.i18n/lib64" libicu.so libicu_jni.so libicui18n.so libicuuc.so
 
 [ -f "$SYS/etc/boot-image.prof" ] && cp -a "$SYS/etc/boot-image.prof" "$ANDROID/system/etc/"
 
